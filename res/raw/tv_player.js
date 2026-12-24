@@ -8,15 +8,12 @@
   if (!T) return;
   const h = T.h;
   const LEAD_MS = 200;                                        // lyrics a touch early read as in sync
-  const CHROME_MS = 7000;
+  const chromeMs = () => T.pref('hide') * 1000;               // chosen in Settings
 
   const LYRICS_PREF = 'amtv.lyrics';                          // off unless asked for
 
   T.css(`
-.np { background: #000; }
-.np .bg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s; }
-.np .bg.on { opacity: 1; }
-.np .veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.25), rgba(0,0,0,.45) 45%, rgba(0,0,0,.7)); }
+.np .veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.18) 45%, rgba(0,0,0,.35)); }
 .np .page { position: absolute; inset: 0; padding: 0; transition: none; }
 .np .left { position: absolute; left: 64px; top: 0; bottom: 0; width: 320px; display: flex; flex-direction: column; justify-content: center;
   align-items: center; transition: transform .6s ease; }
@@ -27,7 +24,7 @@
 .np .tb.sm .ic { font-size: 19px; }
 .np .tb.fav.on { color: #fa233b; }
 .np.idle .focus { background: transparent !important; box-shadow: none !important; }
-.np .cover { position: relative; width: 270px; height: 270px; border-radius: 16px; overflow: hidden; background: #1a1a2e; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.np .cover { position: relative; width: 256px; height: 256px; border-radius: 16px; overflow: hidden; background: #1a1a2e; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .np .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity .7s ease; }
 .np .ti, .np .ar { transition: opacity .25s ease; }
 .np .marq { text-overflow: clip; text-align: left; }
@@ -36,15 +33,17 @@
 .np .ti { margin-top: 6px; padding: 10px 14px 12px; font-size: 21px; font-weight: 700; text-align: center; max-width: 348px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
 .np .ar { margin-top: 3px; font-size: 15px; color: #ff5a6e; text-align: center; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 6px; }
 .np .ar.focus { background: rgba(255,255,255,.12); }
-.np .chrome { width: 100%; transition: opacity .25s; }
+.np .chrome { width: 336px; margin-top: 12px; padding: var(--pad); border-radius: var(--r); transition: opacity .25s; }
+.np .left { overflow: visible; }
 .np.idle .chrome { opacity: 0; transition: opacity 1.6s; }
-.np .tr { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 14px; }
-.np .tb { width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; transition: transform .15s, background-color .15s; }
-.np .tb.big { width: 60px; height: 60px; }
-.np .tb.sm { width: 40px; height: 40px; color: #8a8a8e; }
+.np .tr { display: flex; justify-content: center; align-items: center; gap: 5px; }
+.np .tb { width: 46px; height: 46px; border-radius: calc(var(--r) - var(--pad)); display: flex; align-items: center; justify-content: center; color: #fff; transition: transform .15s, background-color .15s; }
+.np .tb.big { width: 54px; height: 50px; }
+.np .tb.sm { width: 38px; height: 40px; color: rgba(255,255,255,.7); }
 .np .tb.on { color: #fa233b; }
-.np .tb.focus { background: rgba(255,255,255,.16); transform: scale(1.1); }
-.np .pr { margin: 14px -12px 0; padding: 8px 12px; border-radius: 12px; transition: background .2s ease, box-shadow .2s ease; }
+.np .tb.focus { background: #f5f5f7; color: #111; }
+.np .tb.focus.on { color: #fa233b; }
+.np .pr { margin-top: 6px; padding: 8px 12px; border-radius: calc(var(--r) - var(--pad)); transition: background .2s ease, box-shadow .2s ease; }
 .np .pr.focus { background: rgba(255,255,255,.12); box-shadow: 0 0 0 2px rgba(255,255,255,.75); }
 .np .pr.scrub { background: rgba(255,255,255,.2); box-shadow: 0 0 0 2px #fff; }
 .np .pr.scrub .bar { height: 10px; }
@@ -57,11 +56,10 @@
 .np .live { background: #fa233b; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; padding: 3px 10px; border-radius: 10px; margin-bottom: 12px; }
 
 .np.nolyr .left { left: calc(50% - 160px); }
-.np.nolyr .cover { width: 300px; height: 300px; }
-.np.nolyr .right { display: none; }
+.np.nolyr .cover { width: 290px; height: 290px; }
 .np .right { position: absolute; left: 430px; right: 40px; top: 0; bottom: 0; overflow: hidden; }
 .np .lyr { position: absolute; left: 0; right: 0; top: 0; transition: transform .45s ease-out; will-change: transform; }
-.np .ln { font-size: 25px; font-weight: 700; line-height: 1.25; letter-spacing: -.3px; margin: 0 0 16px; color: #8e8e93;
+.np .ln { font-size: calc(25px * var(--ls, 1)); font-weight: 700; line-height: 1.25; letter-spacing: -.3px; margin: 0 0 16px; color: #8e8e93;
   opacity: .28; transform: scale(.78); transform-origin: 0 50%; transition: opacity .25s, transform .3s, color .25s; }
 .np .ln.past { color: #ccc; opacity: .18; }
 .np .ln.act { opacity: 1; transform: none; color: #76767c; }
@@ -71,11 +69,17 @@
 .np .ln.act .w.sung { color: #fff; }
 .np .ln.act .w.cur { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, #fff 45%, #76767c 55%); background-size: 220% 100%; background-position: 100% 0; }
-.np .ln .bgv { display: block; font-size: 17px; font-weight: 600; color: #6e6e73; margin-top: 2px; }
+.np .ln .bgv { display: block; font-size: calc(17px * var(--ls, 1)); font-weight: 600; color: #6e6e73; margin-top: 2px; }
 .np .ln.act .bgv { color: #d0d0d4; }
-.np .upn { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); }
-.np .upn h3 { font-size: 13px; color: #aaa; font-weight: 600; margin: 0 0 10px 12px; letter-spacing: .5px; text-transform: uppercase; }
-.np .upn .item { font-size: 14px; }
+.np .qv { position: absolute; left: 430px; right: 24px; top: 44px; bottom: 20px; transition: opacity .6s;
+  -webkit-mask-image: linear-gradient(#000 92%, transparent); mask-image: linear-gradient(#000 92%, transparent); }
+.np .qv .page { position: relative; inset: auto; padding: 6px 0 60px; transition: transform .25s ease-out; }
+.np .qv h2 { margin: 0 12px 10px; font-size: 19px; }
+.np .qv .chips { padding: 0 12px 8px; gap: 8px; }
+.np .qv .chips .gap { width: 10px; }
+.np .qv .chip { padding: 6px 13px; font-size: 12.5px; }
+.np .qv .grid { padding: 8px 12px 4px; gap: 12px; }
+.np.idle .qv { opacity: .72; }
 .np .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #777; font-size: 18px; }
 .np .clock { position: absolute; right: 28px; top: 16px; font-size: 15px; color: rgba(255,255,255,.8); }
 .np .drift { display: flex; flex-direction: column; align-items: center; }
@@ -163,9 +167,6 @@
     s.el.classList.add('full', 'np');
     s.ghostNav = true;
     const mk = T.mk();
-    const bgA = h('canvas', { class: 'bg', width: 64, height: 36 }), bgB = h('canvas', { class: 'bg', width: 64, height: 36 });
-    s.el.insertBefore(bgB, s.page);
-    s.el.insertBefore(bgA, bgB);
     s.el.insertBefore(h('div', 'veil'), s.page);
 
     const cover = h('div', 'cover'), ti = h('div', 'ti'), live = h('div', 'live', 'LIVE');
@@ -190,11 +191,9 @@
     const bRepeat = btn('repeat', 'sm', () => { mk.repeatMode = (mk.repeatMode + 1) % 3; sync(); T.toast([T.t('Повтор выключен'), T.t('Повтор песни'), T.t('Повтор всего')][mk.repeatMode]); });
     let showLyr = false;
     try { showLyr = localStorage.getItem(LYRICS_PREF) === '1'; } catch (e) {}
-    s.el.classList.toggle('nolyr', !showLyr);
     const bLyr = btn('lyrics', 'sm', () => {
       showLyr = !showLyr;
       try { localStorage.setItem(LYRICS_PREF, showLyr ? '1' : '0'); } catch (e) {}
-      s.el.classList.toggle('nolyr', !showLyr);
       bLyr.classList.toggle('on', showLyr);
       loadLyrics();
     });
@@ -210,13 +209,16 @@
       hint.textContent = on ? T.t('← → перемотка · OK готово') : T.t('OK: перемотка');
     };
     const pr = h('div', { class: 'pr f row', onok: () => setScrub(!scrubbing) }, h('div', 'bar', fill), h('div', 'tm', tNow, hint, tDur));
-    const chrome = h('div', 'chrome', h('div', 'tr row', bFav, bShuffle, bPrev, bPlay, bNext, bRepeat, bLyr), pr);
+    const chrome = h('div', 'chrome glass', h('div', 'tr row', bFav, bShuffle, bPrev, bPlay, bNext, bRepeat, bLyr), pr);
     const drift = h('div', 'drift', live, cover, ti, ar);
-    const left = h('div', 'left', drift, chrome);
+    const left = h('div', 'left zone', drift, chrome);
+    // Local change: without lyrics (off, or the song has none), the songs up next (queue(), below).
+    const qp = h('div', 'page'), qv = h('div', { class: 'qv zone', hidden: true }, qp);
+    qv._page = qp;
     const lyr = h('div', 'lyr'), right = h('div', 'right', lyr);
     const empty = h('div', 'empty', T.t('Сейчас ничего не играет'));
     const clock = h('div', 'clock');
-    s.page.append(left, right, empty, clock);
+    s.page.append(left, right, qv, empty, clock);
 
     // Seek with left/right on the bar.
     // Scrubbing: every press moves a target by 10 s, shown at once; the one real seek follows 0.6 s
@@ -261,6 +263,7 @@
       left.style.setProperty('--dy', (left.clientHeight / 2 - mid) + 'px');
     }
     function goIdle() {
+      if (qv.contains(T.cur()) && !qv.hidden) { idleTimer = setTimeout(goIdle, chromeMs()); return; }   // in the queue: stay
       if (scrubbing) setScrub(false);
       center();
       s.el.classList.add('idle');
@@ -271,7 +274,7 @@
       lastFill = -1;
       paintProgress();
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(goIdle, T.cur() === pr ? 15000 : CHROME_MS);   // more time while scrubbing
+      idleTimer = setTimeout(goIdle, T.cur() === pr ? Math.max(15000, chromeMs()) : chromeMs());   // more time while scrubbing
     };
     s.onkey = (k) => {
       if (k === 'back') return false;
@@ -288,6 +291,8 @@
       wake();
       return false;
     };
+    // A click while the controls are hidden only brings them back.
+    s.poke = () => { const was = idle(); wake(); return was; };
     s.marquee = marquee;                                       // (for tools/cdp.mjs experiments)
     s.onshow = () => {
       clockTick();
@@ -369,26 +374,6 @@
       paintProgress();
     }
 
-    // ---- background from the cover: a 64×36 blurred paint, stretched by the GPU for free
-    let front = bgA, bgFor = '';
-    function paintBackground(art) {
-      const url = T.art(art, 120);
-      if (!url || url === bgFor) return;
-      bgFor = url;
-      const img = new Image();
-      img.onload = () => {
-        const back = front === bgA ? bgB : bgA, c = back.getContext('2d');
-        c.filter = 'blur(5px) saturate(1.5) brightness(.75)';
-        c.fillStyle = '#050505';
-        c.fillRect(0, 0, 64, 36);
-        c.drawImage(img, 0, img.height * 0.2, img.width, img.height * 0.56, -10, -10, 84, 56);
-        back.classList.add('on');
-        front.classList.remove('on');
-        front = back;
-      };
-      img.src = url;
-    }
-
     // ---- lyrics
     let lines = null, lineEls = [], active = -1, tickTimer = 0, lyricsId = '';
     function showLyrics(list) {
@@ -406,14 +391,79 @@
       tick();
     }
 
-    function upNext() {
-      lines = null;
-      const items = (mk.queue && mk.queue.items) || [], at = (mk.queue && mk.queue.position) || 0;
-      const next = items.slice(at + 1, at + 8);
-      lyr.style.transform = '';
-      lyr.replaceChildren(next.length ? h('div', 'upn', h('h3', null, T.t('Далее')), h('div', 'list', next.map((it) =>
-        h('div', 'item', h('div', 'tx', h('div', 'a', it.title || (it.attributes && it.attributes.name) || ''),
-          h('div', 'b', it.artistName || (it.attributes && it.attributes.artistName) || '')))))) : '');
+    // ---- up next: a list or cards, in the queue's order or A–Z. Only what is shown is sorted: every row knows its
+    // place in the real queue, and OK jumps there, so the songs still play in the queue's order. Built a screenful
+    // or two at a time, more as the focus gets near the end.
+    const qName = (it) => it.title || (it.attributes && it.attributes.name) || '';
+    const qArtist = (it) => it.artistName || (it.attributes && it.attributes.artistName) || '';
+    let qSeen = '';
+    function panel(what) {                                     // 'lyrics', 'queue' or '' (the cover in the middle)
+      const was = qv.contains(T.cur());
+      qv.hidden = what !== 'queue';
+      right.hidden = what !== 'lyrics';
+      s.el.classList.toggle('nolyr', !what);
+      if (qv.hidden) { qp.replaceChildren(); qSeen = ''; }
+      if (was && qv.hidden) T.focus(bPlay);
+      if (idle()) center();
+    }
+    function jumpTo(e) {
+      const now = (mk.queue && mk.queue.items) || [];
+      if (!now[e.at] || now[e.at].id !== e.it.id) {            // the queue changed under the list
+        qSeen = '';
+        queue();
+        return T.toast(T.t('Очередь изменилась'));
+      }
+      Promise.resolve(mk.changeToMediaAtIndex(e.at)).then(() => { if (mk.playbackState !== 2) return mk.play(); })
+        .catch((err) => T.toast(T.t('Не получилось включить: ') + T.plain(err && (err.errorCode || err.message))));
+    }
+    function queue() {
+      if (lines) return;
+      const items = (mk.queue && mk.queue.items) || [], pos0 = mk.queue ? mk.queue.position : -1;
+      const next = items.map((it, at) => ({ it, at })).slice(pos0 + 1);
+      if (!mk.nowPlayingItem && itemKey) return;               // between two songs
+      if (!next.length || !mk.nowPlayingItem) return panel('');
+      panel('queue');
+      const az = T.pref('order') === 'az', cards = T.pref('queue') === 'cards';
+      const seen = az + '|' + cards + '|' + pos0 + '|' + next.map((e) => e.it.id).join();
+      if (seen === qSeen) return;
+      qSeen = seen;
+      if (az) next.sort((a, b) => qName(a.it).localeCompare(qName(b.it), undefined, { sensitivity: 'base', numeric: true }) || a.at - b.at);
+      const cur = T.cur(), had = qv.contains(cur), chip = had && cur.dataset.v, at = had && cur._at;
+      const redo = () => { qSeen = ''; queue(); };
+      const order = T.choice('order', [['queue', T.t('Очередь')], ['az', T.t('А–Я')]], redo);
+      order.append(h('i', 'gap'), ...T.choice('queue', [['list', T.t('Список')], ['cards', T.t('Карточки')]], redo).children);
+      const box = h('div', cards ? '' : 'list');
+      const art = (it, px) => T.img(T.art((it.attributes && it.attributes.artwork) || (it.artworkURL ? { url: it.artworkURL } : null), px), cards ? '' : 'th');
+      const n = cards ? 4 : 1, size = cards ? 4 : 14;
+      const rows = [];
+      for (let i = 0; i < next.length; i += n) rows.push(next.slice(i, i + n));
+      let built = 0;
+      const more = () => {
+        const part = rows.slice(built, built + size), from = built;
+        built += part.length;
+        box.append(...part.map((row, i) => {
+          const near = () => { if (from + i >= built - 5 && built < rows.length) more(); };
+          const els = row.map((e) => {
+            const el = cards
+              ? h('div', { class: 'card f', style: '--w:108px', onok: () => jumpTo(e), onfocus: near },
+                h('div', 'art', art(e.it, 216)), h('div', 't1', qName(e.it)), h('div', 't2', qArtist(e.it)))
+              : h('div', { class: 'item f row', onok: () => jumpTo(e), onfocus: near },
+                art(e.it, 96), h('div', 'tx', h('div', 'a', qName(e.it)), h('div', 'b', qArtist(e.it))));
+            el._at = e.at;
+            return el;
+          });
+          return cards ? h('div', 'grid row', els) : els[0];
+        }));
+      };
+      more();
+      T.scrollTop({ page: qp });
+      qp.replaceChildren(h('h2', null, T.t('Далее')), order, box);
+      qv._mem = null;
+      if (had) {
+        // Stay on the same choice or song; a song that just started playing hands over to the first one.
+        const all = [...qp.querySelectorAll('.f')];
+        T.focus((chip && all.find((el) => el.dataset.v === chip)) || all.find((el) => el._at === at) || box.querySelector('.f'));
+      }
     }
 
     function scrollTo(i, animate) {
@@ -469,16 +519,22 @@
     }
 
     // ---- track changes flow: the new cover fades in over the old one, the captions fade through
+    // Local change: covers can load out of order. Each clears away only the ones older than itself (a late one
+    // used to clear them all, the newest included); one that fails goes, and the cover before it stays.
+    let coverN = 0;
     function swapCover(url) {
       if (!url) return;
-      const img = h('img', { src: url, alt: '', decoding: 'async' });
+      const n = ++coverN;
+      const img = h('img', { alt: '', decoding: 'async' });
+      img._n = n;
       img.style.opacity = '0';
       cover.append(img);
-      const show = () => requestAnimationFrame(() => {
+      img.onload = () => requestAnimationFrame(() => {
         img.style.opacity = '1';
-        setTimeout(() => { while (cover.firstChild && cover.firstChild !== img) cover.firstChild.remove(); }, 800);
+        setTimeout(() => { for (const c of [...cover.children]) if (c._n < n) c.remove(); }, 800);
       });
-      if (img.complete) show(); else img.onload = img.onerror = show;
+      img.onerror = () => img.remove();
+      img.src = url;
     }
     function swapText(el, text) {
       if (el.textContent === text) return;
@@ -529,12 +585,17 @@
     }
 
     // ---- what is playing
-    let itemKey = '';
-    async function onItem() {
+    // Local change: between two songs the player has none for half a second. Nothing is taken down (the queue and
+    // its focus stay) unless there is still none a moment later.
+    let itemKey = '', goneTimer = 0;
+    async function onItem(gone) {
       const np = mk.nowPlayingItem;
+      clearTimeout(goneTimer);
+      if (!np && itemKey && gone !== true) { goneTimer = setTimeout(() => onItem(true), 1500); return; }
+      if (!np) itemKey = '';
       empty.hidden = !!np;
-      left.hidden = right.hidden = !np;
-      if (!np) return;
+      left.hidden = !np;
+      if (!np) return panel('');
       const a = np.attributes || {};
       const key = np.id + '|' + (a.name || np.title);
       const art = a.artwork || np.artwork;
@@ -549,7 +610,7 @@
       bFav.classList.remove('on');
       bFav.hidden = !favId;
       if (favId) T.isFavorite(favId).then((on) => { if (favId === (np.songId || (a.playParams && a.playParams.catalogId) || np.id)) bFav.classList.toggle('on', on); });
-      paintBackground(art);
+      T.backdrop(art);
       sync();
       return loadLyrics();
     }
@@ -561,16 +622,17 @@
       lyricsId = '';
       lyr.replaceChildren();
       const np = mk.nowPlayingItem;
-      if (!showLyr || !np) return;
+      if (!np) return panel('');
+      if (!showLyr) return queue();
       const a = np.attributes || {};
       const id = np.songId || (a.playParams && a.playParams.catalogId) || (/^\d+$/.test(np.id) ? np.id : '');
       lyricsId = id;
       if (id && a.hasLyrics !== false) {
         const list = await lyricsFor(id);
         if (lyricsId !== id || !showLyr) return;
-        if (list) return showLyrics(list);
+        if (list) { panel('lyrics'); return showLyrics(list); }
       }
-      upNext();
+      queue();
     }
 
     function sync() {
@@ -603,7 +665,7 @@
         if (off > 1000) { shownPos = -1; progress(); if (lines) { active = -1; lines.forEach((l) => l.words.forEach((w) => { w.state = null; })); } tick(); }
       }
     }, s);
-    T.on('queueItemsDidChange', () => { if (!lines) upNext(); }, s);
+    for (const ev of ['queueItemsDidChange', 'queuePositionDidChange']) T.on(ev, () => { if (!qv.hidden || !showLyr) queue(); }, s);
 
     function relayout() { anchor(); onItem().then(() => { progress(); tick(); }); }
     // An offset moved step by step from script. Chromium redoes the whole page's layering after any
@@ -641,7 +703,7 @@
       driftTimer = setTimeout(driftStep, marqStep(performance.now()) ? 50 : 100);
     }
 
-    s.ondrop = () => { clearTimeout(idleTimer); clearTimeout(clockTimer); clearTimeout(tickTimer); clearTimeout(driftTimer); };
+    s.ondrop = () => { clearTimeout(idleTimer); clearTimeout(clockTimer); clearTimeout(tickTimer); clearTimeout(driftTimer); clearTimeout(goneTimer); };
     relayout();
     s.focusEl = bPlay;
   };

@@ -33,9 +33,11 @@ final class Media {
     private final WebView web;
     private final MediaSession session;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private String artUrl = "";
+    private String artUrl = "";                               // the current song's cover, and its picture once it is in
+    private Bitmap artBitmap;
     private String key = "";
-    private boolean serviceOn;
+    private java.util.function.Function<Bitmap, MediaMetadata> describe;
+    private boolean serviceOn, released;
     private final Runnable idleStop = this::stopService;
 
     Media(Activity activity, WebView web) {
@@ -74,8 +76,15 @@ final class Media {
             String k = title + "\n" + artist + "\n" + album + "\n" + durationMs;
             if (!k.equals(key)) {
                 key = k;
-                session.setMetadata(metadata(title, artist, album, durationMs, null));
-                fetchArt(art, k, title, artist, album, durationMs);
+                // The same song can be told again with more in it (its length): it keeps its cover, in or on its way.
+                boolean same = art.equals(artUrl);
+                if (!same) {
+                    artUrl = art;
+                    artBitmap = null;
+                }
+                describe = bmp -> metadata(title, artist, album, durationMs, bmp);
+                session.setMetadata(describe.apply(artBitmap));
+                if (!same) fetchArt(art);
             }
             session.setPlaybackState(new PlaybackState.Builder()
                     .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
@@ -107,13 +116,12 @@ final class Media {
     }
 
     /** The cover, only from Apple's image servers (https, *.mzstatic.com), at most 2 MB, never on the UI thread. */
-    private void fetchArt(String url, String k, String title, String artist, String album, long durationMs) {
+    private void fetchArt(String url) {
         Uri u = url == null || url.isEmpty() ? null : Uri.parse(url);
         if (u == null || !"https".equals(u.getScheme()) || u.getHost() == null || !u.getHost().endsWith(".mzstatic.com")) return;
-        if (url.equals(artUrl)) return;
-        artUrl = url;
         new Thread(() -> {
             HttpURLConnection c = null;
+            Bitmap got = null;
             try {
                 c = (HttpURLConnection) new URL(url).openConnection();
                 c.setInstanceFollowRedirects(false);
@@ -123,11 +131,18 @@ final class Media {
                 Bitmap bmp;
                 try (InputStream in = c.getInputStream()) { bmp = BitmapFactory.decodeStream(in); }
                 if (bmp == null) return;
-                main.post(() -> { if (k.equals(key)) session.setMetadata(metadata(title, artist, album, durationMs, bmp)); });
+                got = bmp;
             } catch (Exception e) {
                 Log.w(TAG, "cover: " + e.getMessage());
             } finally {
                 if (c != null) c.disconnect();
+                Bitmap bmp = got;
+                main.post(() -> {
+                    if (released || !url.equals(artUrl)) return;   // another song meanwhile
+                    if (bmp == null) { artUrl = ""; return; }      // failed: asked for again the next time it is told
+                    artBitmap = bmp;
+                    session.setMetadata(describe.apply(bmp));
+                });
             }
         }, "amtv-cover").start();
     }
@@ -154,6 +169,7 @@ final class Media {
     }
 
     void release() {
+        released = true;
         main.removeCallbacks(idleStop);
         stopService();
         session.setActive(false);

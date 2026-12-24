@@ -40,6 +40,19 @@
     if (native.reload) native.reload(); else location.reload();   // the app reloads behind its splash
   };
 
+  // Local change: this profile's own choices (each profile has its own WebView data). First value = default.
+  const CHOICES = { view: ['cards', 'list'], effects: ['full', 'lite'], lyrics: ['m', 's', 'l'], start: ['home', 'library', 'browse', 'search'],
+    hide: ['7', '5', '15', '30'], pointer: ['0', '1'], queue: ['list', 'cards'], order: ['queue', 'az'] };
+  T.pref = (k) => {
+    let v = null;
+    try { v = localStorage.getItem('amtv.pref.' + k); } catch (e) {}
+    return CHOICES[k].includes(v) ? v : CHOICES[k][0];
+  };
+  T.setPref = (k, v) => {
+    try { localStorage.setItem('amtv.pref.' + k, v); } catch (e) {}
+    applyPrefs();
+  };
+
   // ---------------------------------------------------------------- DOM helpers
 
   // h('div', 'cls', kids…) or h('div', {class, text, style, onok, onhold, onfocus, onkey, attr…}, kids…)
@@ -62,7 +75,7 @@
 
   T.img = (url, cls) => url
     ? h('img', { class: cls, src: url, loading: 'lazy', decoding: 'async', alt: '' })
-    : h('div', (cls || '') + ' noart');
+    : h('div', (cls || '') + ' noart', T.icon('songs'));     // Local change: Apple has no picture for it
 
   // Apple artwork URLs are templates: …/{w}x{h}bb.{f}. Ask for exactly what the screen shows.
   T.art = (a, px, py) => a && a.url
@@ -169,7 +182,16 @@
   // ---------------------------------------------------------------- API
 
   T.mk = () => window.MusicKit && MusicKit.getInstance && MusicKit.getInstance();
-  T.sf = () => (T.mk() && T.mk().storefrontId) || 'us';
+  // Local change: before the player is up, the storefront this account had last time (SF_KEY).
+  T.sf = () => {
+    if (T.mk()) return T.mk().storefrontId || 'us';
+    try { return localStorage.getItem('amtv.account.storefront') || 'us'; } catch (e) { return 'us'; }
+  };
+  // Local change: the kept Home shows before the sign-in is checked; requests (and OK) wait for that check.
+  let open4 = null;
+  T.authed = false;
+  const authed = new Promise((r) => { open4 = r; });
+  const letIn = () => { T.authed = true; open4(); };
 
   // GET through the page's MusicKit (it adds both tokens). Promise cache; failures are not cached.
   // Apple's AMP sometimes answers 500 "Upstream Service Error" (~1 in 10): retried.
@@ -214,6 +236,7 @@
   }
   function fetchFresh(key, path, params) {
     return (async () => {
+      await authed;
       for (let i = 0; ; i++) {
         try { return (await T.mk().api.music(path, params || {})).data; }
         catch (e) {
@@ -226,8 +249,13 @@
   T.forget = (prefix) => {
     era++;
     for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
-    try { for (const k of Object.keys(localStorage)) if (k.startsWith(STORE + prefix)) localStorage.removeItem(k); } catch (e) {}
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith(STORE + prefix) || (!prefix && k.startsWith(COVERS))) localStorage.removeItem(k);
+      }
+    } catch (e) {}
   };
+  const COVERS = 'amtv.cover.';
 
   // ---------------------------------------------------------------- shell
 
@@ -238,7 +266,7 @@
   const brandFont = (window.__amtvBrand || {}).font;
   hostCss.textContent = (brandFont ? '@font-face{font-family:"AMTV Brand";src:url(/amtv/' + brandFont
       + ') format("woff2");font-weight:1 1000;font-display:block}' : '')
-    + '#amtv-tv{position:fixed;inset:0;z-index:2147483646;background:#000;contain:strict;display:none}';
+    + '#amtv-tv{position:fixed;inset:0;z-index:2147483646;background:#0d0d10;contain:strict;display:none}';
   // TV mode on/off is this sheet's media switch, not a class on <html>: the site rewrites <html>'s
   // classes while it starts, which wiped ours and showed its own (signed-out looking) page for a moment.
   // Hidden with display:none, not content-visibility:hidden. Apple's interface still follows the music
@@ -261,14 +289,44 @@
   root.append(style);
   T.css = (text) => { style.textContent += '\n' + text; };
 
-  const nav = h('nav', 'nav row');
+  // Local change: one backdrop for every screen: a 64×36 blurred paint of the playing cover, stretched by the
+  // GPU, made once per cover (it was Now Playing's own). Under it a neutral dark; over it a dark layer.
+  const backA = h('canvas', { width: 64, height: 36 }), backB = h('canvas', { width: 64, height: 36 });
+  const back0 = h('div', 'back', backA, backB, h('div', 'shade'));
+  const nav = h('nav', 'nav glass');
   const stage = h('div', 'stage');
   const toastEl = h('div', 'toast');
   const layer = h('div', 'layer');                          // menus and dialogs
   const spinner = (cls) => h('div', cls, h('div', 'sp', [0, 1, 2, 3, 4, 5, 6, 7].map((k) =>
     h('i', { style: 'transform:rotate(' + k * 45 + 'deg);opacity:' + (1 - k * 0.11).toFixed(2) }))));
   const busyEl = spinner('busy');
-  root.append(nav, stage, toastEl, layer, busyEl);
+  root.append(back0, stage, nav, toastEl, layer, busyEl);
+
+  let backFront = backA, backFor = '';
+  T.backdrop = function (art) {
+    const url = T.art(art, 120);
+    if (!url || url === backFor) return;
+    backFor = url;
+    const img = new Image();
+    img.onload = () => {
+      if (backFor !== url) return;                             // a newer cover asked meanwhile
+      const to = backFront === backA ? backB : backA, c = to.getContext('2d');
+      c.filter = 'blur(5px) saturate(1.5) brightness(.75)';
+      c.fillStyle = '#050505';
+      c.fillRect(0, 0, 64, 36);
+      c.drawImage(img, 0, img.height * 0.2, img.width, img.height * 0.56, -10, -10, 84, 56);
+      to.classList.add('on');
+      backFront.classList.remove('on');
+      backFront = to;
+    };
+    img.src = url;
+  };
+  // Local change: the choices that show: lighter effects, the lyrics' size, the site's pointer.
+  function applyPrefs() {
+    host.classList.toggle('lite', T.pref('effects') === 'lite');
+    host.style.setProperty('--ls', { s: '.82', m: '1', l: '1.22' }[T.pref('lyrics')]);
+    try { native.pointer && native.pointer(T.pref('pointer') === '1'); } catch (e) {}
+  }
 
   // Apple's activity spinner while something we asked for is on its way (shown only past 120 ms):
   // on the card/row/button that was pressed (faded under it), or mid-screen when nothing was.
@@ -304,7 +362,7 @@
   T.stage = stage;
 
   T.css(`
-:host { all: initial; }
+:host { all: initial; --nav: 208px; --gut: 28px; --r: 24px; --pad: 10px; --line: rgba(255,255,255,.16); }
 * { box-sizing: border-box; }
 :host, .stage { font-family: "AMTV Brand", Roboto, "Noto Sans", system-ui, sans-serif; color: #f2f2f5; -webkit-font-smoothing: antialiased; }
 .ic { display: inline-flex; width: 1em; height: 1em; flex: none; align-items: center; justify-content: center; }
@@ -313,69 +371,98 @@
 img { display: block; }
 [hidden] { display: none !important; }
 
-.nav { position: absolute; top: 0; left: 0; right: 0; height: 64px; z-index: 5; display: flex; justify-content: center;
-  align-items: center; background: #0a0a0a; transition: opacity .4s; }
-.nav.ghost:not(:focus-within):not(.has-focus) { opacity: 0; }
-.pill { display: flex; gap: 10px; padding: 6px 10px; border-radius: 999px; background: #1c1c1e; }
-.tab { padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #9a9a9a; white-space: nowrap;
-  display: flex; align-items: center; gap: 6px; transition: background-color .15s, color .15s, transform .15s, font-weight .25s; }
-.tab .ic { font-size: 15px; }
-.tab.sel { color: #fff; font-weight: 600; }
-/* A label is as wide as its bold self, so turning bold (a variable font eases into it) moves nothing. */
-.tab .lb { display: inline-flex; flex-direction: column; align-items: center; }
-.tab .lb::after { content: attr(data-t); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
-.tab.focus { background: #fff; color: #000; transform: scale(1.06); }
+.back { position: absolute; inset: 0; background: linear-gradient(150deg, #24242a, #111115 55%, #0b0b0e); }
+.back canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1s; }
+.back canvas.on { opacity: 1; }
+.back .shade { position: absolute; inset: 0; background: rgba(8,8,12,.5); }
+
+/* Local change: glass, only on the layer of controls (side menu, the player's controls, menus), never one on
+   another and never behind content: a see-through fill, a light edge and a soft sheen, painted once. No live blur: in the
+   side menu alone it dropped navigation below 50 fps right after a start (about 60 without it). */
+.glass { background: linear-gradient(155deg, rgba(255,255,255,.17), rgba(255,255,255,.04) 38%, rgba(255,255,255,.09)), rgba(30,30,38,.5);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), inset 0 1px 0 rgba(255,255,255,.38), inset 0 -1px 0 rgba(255,255,255,.12), 0 12px 30px rgba(0,0,0,.28); }
+:host(.lite) .glass { background: #1d1d23; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+:host(.lite) :is(.back canvas, .nav, .tab, .screen, .page, .track, .card, .spot, .btn, .chip, .sbox, .keyb, .qv, .chrome, .left) { transition: none !important; }
+
+.nav { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 186px; z-index: 5; padding: var(--pad); border-radius: var(--r);
+  display: flex; flex-direction: column; gap: 2px; overflow: hidden; transition: opacity .25s; }
+.nav.ghost:not(.has-focus) { opacity: 0; pointer-events: none; }
+.tab { flex: none; height: 34px; padding: 0 12px; border-radius: calc(var(--r) - var(--pad)); font-size: 13.5px; font-weight: 500; color: rgba(255,255,255,.78);
+  white-space: nowrap; display: flex; align-items: center; gap: 10px; transition: background-color .15s, color .15s; }
+.tab .ic { font-size: 16px; }
+.tab.sub { height: 27px; padding-left: 38px; font-size: 12.5px; color: rgba(255,255,255,.62); }
+.tab.sel { color: #fff; font-weight: 600; background: rgba(255,255,255,.12); }
+.tab.open { color: #fff; font-weight: 600; }
+.tab.focus { background: #f5f5f7; color: #111; }
+.tab .eq { width: 16px; justify-content: center; }
+.acct { height: 46px; gap: 9px; padding: 0 8px; margin-bottom: 6px; font-weight: 600; color: #fff; }
+.acct .nm { overflow: hidden; text-overflow: ellipsis; }
+.acct .av { flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; background: #55555f; color: #fff; font-size: 12px;
+  font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.acct .av img { width: 100%; height: 100%; object-fit: cover; }
 .eq { display: flex; gap: 2px; align-items: flex-end; height: 11px; }
 .eq i { width: 2px; height: 100%; border-radius: 1px; background: #8e8e93; transform-origin: 50% 100%; transition: background-color .3s; }
 .playing .eq i { background: #fa233b; }
 
 .stage { position: absolute; inset: 0; }
-.screen { position: absolute; inset: 64px 0 0 0; overflow: hidden; background: #000; }
-.screen.full { inset: 0; }
-.screen.enter { z-index: 3; opacity: 0; }
+.screen { position: absolute; inset: 0; padding-left: var(--nav); overflow: hidden; }
+.screen.full { padding-left: 0; }
+/* Local change: a visited screen keeps its layout while hidden, so it comes back in half the time (Home 107 -> 49 ms,
+   Browse 130 -> 45 ms here). Not Now Playing: it goes by what is really on screen. */
+.screen[hidden]:not(.np) { display: block !important; content-visibility: hidden; visibility: hidden; pointer-events: none; }
+.screen.enter { opacity: .3; }
 .screen.enter.in { opacity: 1; transition: opacity .15s ease-out; }
-.page { position: relative; padding: 24px 0 100px; transition: transform .25s ease-out; will-change: transform; }
+.page { position: relative; padding: 24px 0 60px; transition: transform .25s ease-out; will-change: transform; }
 
-h1 { font-size: 26px; font-weight: 700; letter-spacing: -.4px; margin: 4px 48px 18px; }
-h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: -.4px; margin: 4px var(--gut) 18px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf { margin-bottom: 18px; }
 .vp { overflow: hidden; padding: 12px 0 10px; }
-.track { position: relative; display: flex; gap: 14px; padding: 0 48px; transition: transform .22s ease-out; }
+.track { position: relative; display: flex; gap: 14px; padding: 0 var(--gut); transition: transform .22s ease-out; }
 
 .card { flex: none; width: var(--w, 130px); transition: transform .15s ease-out; }
 .card .art { position: relative; width: var(--w, 130px); height: var(--h, var(--w, 130px)); border-radius: 10px; overflow: hidden; background: #1c1c1e; }
 .card .art img, .card .art .noart { width: 100%; height: 100%; object-fit: cover; }
 .card.round .art { border-radius: 50%; }
 .card .t1 { margin-top: 7px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .t2 { margin-top: 2px; font-size: 10.5px; color: #8a8a8e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card.focus { transform: scale(1.1); }
-.card.focus .art { box-shadow: 0 10px 24px rgba(0,0,0,.65); outline: 1.5px solid rgba(255,255,255,.7); }
+.card .t2 { margin-top: 2px; font-size: 10.5px; color: rgba(255,255,255,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.focus { transform: scale(1.08); }
+.card.focus .art { box-shadow: 0 10px 24px rgba(0,0,0,.55); outline: 2px solid rgba(255,255,255,.85); }
+.card.focus .art::after, .spot.focus .art::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(155deg, rgba(255,255,255,.34), rgba(255,255,255,0) 42%); }
+.mosaic { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; overflow: hidden; }
+.mosaic.one { grid-template: 1fr / 1fr; }
+.mosaic img { width: 100% !important; height: 100% !important; min-width: 0; min-height: 0; object-fit: cover; }
+.mosaic .ic { grid-area: 1 / 1 / 3 / 3; place-self: center; font-size: 30px; color: rgba(255,255,255,.45); }
+.zone { overflow: hidden; }
 .card .badge { position: absolute; left: 6px; top: 6px; font-size: 9px; font-weight: 700; background: #fa233b; color: #fff; padding: 1px 5px; border-radius: 4px; }
-.noart { background: #2a2a2c; }
+.noart { background: rgba(255,255,255,.1); }
+.noart:not(.mosaic) { display: flex; align-items: center; justify-content: center; font-size: 30px; color: rgba(255,255,255,.45); }
+.th.noart { font-size: 18px !important; }
 
-.btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 12px; background: rgba(255,255,255,.12);
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 18px; background: rgba(255,255,255,.14);
   font-size: 14px; font-weight: 600; transition: transform .15s, background-color .15s, color .15s; }
 .btn .ic { font-size: 16px; }
 .btn.red { background: #fa233b; }
-.btn.focus { transform: scale(1.07); background: #fff; color: #000; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
+.btn.focus { transform: scale(1.06); background: linear-gradient(155deg, #fff, #e4e4ea); color: #000; box-shadow: inset 0 0 0 1px #fff, 0 8px 20px rgba(0,0,0,.4); }
 .btns { display: flex; gap: 14px; padding: 6px 0; }
 
 .list .item { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: 8px; font-size: 14px; }
 .list .item.focus { background: #f2f2f5; color: #000; }
 .list .item.focus .b, .list .item.focus .d, .list .item.focus .n { color: #555; }
 .item .ex { font-size: 10px; color: #8a8a8e; margin-left: 5px; vertical-align: -1px; }
-.item .n { width: 24px; text-align: right; color: #666; font-size: 13px; flex: none; }
+.item .n { width: 24px; text-align: right; color: rgba(255,255,255,.55); font-size: 13px; flex: none; }
 .item .th { width: 40px; height: 40px; border-radius: 5px; flex: none; object-fit: cover; }
 .item .tx { flex: 1; min-width: 0; }
 .item .a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .b { font-size: 11.5px; color: #8a8a8e; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .d { color: #8a8a8e; font-size: 12px; flex: none; }
+.item .b { font-size: 11.5px; color: rgba(255,255,255,.6); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .d { color: rgba(255,255,255,.6); font-size: 12px; flex: none; }
 .item.now .a { color: #fa233b; }
 
-.msg { margin: 60px 48px; color: #8a8a8e; font-size: 16px; }
+.msg { margin: 60px var(--gut); color: #8a8a8e; font-size: 16px; }
 .msg.err { color: #ff6b5e; }
-.skel { display: flex; gap: 14px; padding: 12px 48px; }
-.skel div { width: 130px; height: 130px; border-radius: 10px; background: #141416; flex: none; }
+.skel { display: flex; gap: 14px; padding: 12px var(--gut); }
+.skel div { width: 130px; height: 130px; border-radius: 10px; background: rgba(255,255,255,.07); flex: none; }
 
 .busy { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 16px; z-index: 15;
   background: rgba(28,28,30,.88); opacity: 0; transition: opacity .15s; pointer-events: none; }
@@ -398,12 +485,13 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
 
 .layer { position: absolute; inset: 0; z-index: 10; display: none; background: rgba(0,0,0,.6); align-items: center; justify-content: center; }
 .layer.on { display: flex; }
-.menu { width: 340px; max-height: 440px; overflow: hidden; background: #1c1c1e; border-radius: 14px; padding: 8px; }
+.menu { width: 340px; max-height: 480px; overflow: hidden; border-radius: var(--r); padding: var(--pad); }
+.layer .glass { background-color: rgba(34,34,42,.94); }
 .menu .hd { font-size: 13px; color: #999; padding: 10px 12px; border-bottom: 1px solid #2e2e30; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menu .mi { padding: 12px 14px; border-radius: 8px; font-size: 15px; }
-.menu .mi.focus { background: #3a3a3c; }
+.menu .mi { padding: 11px 14px; border-radius: calc(var(--r) - var(--pad)); font-size: 15px; }
+.menu .mi.focus { background: #f5f5f7; color: #111; }
 .menu .mi.on { display: flex; align-items: center; justify-content: space-between; }
-.menu .mi.on::after { content: ''; width: 6px; height: 12px; margin: -3px 6px 0 12px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.menu .mi.on::after { content: ''; width: 6px; height: 12px; margin: -3px 6px 0 12px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 `);
 
   // ---------------------------------------------------------------- focus
@@ -412,7 +500,9 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   T.cur = () => cur;
   T.inNav = () => inNav(cur);
   const rowOf = (el) => el && el.closest('.row');
-  const screenOf = (el) => el && el.closest('.screen');
+  // Local change: a screen can have side-by-side zones (search: keys and results; the player: controls and
+  // queue). Up and down stay in a zone; left and right cross over. A zone with a _page scrolls on its own.
+  const zoneOf = (el) => el && el.closest('.zone');
   const inNav = (el) => !!el && nav.contains(el);
   // Attached and not inside anything [hidden] — everything focusable is hidden that way here. No
   // offsetParent: it forced a layout per row and per card on every key press.
@@ -421,13 +511,16 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   T.focus = function focus(el) {
     if (!el) return;
     if (cur && cur !== el) { cur.classList.remove('focus'); cur._onblur && cur._onblur(cur); }
+    const zone = zoneOf(el);
+    if (zone && zone !== zoneOf(cur) && zone._onenter) zone._onenter();
+    if (zone) zone._mem = el;
     cur = el;
     el.classList.add('focus');
     if (nav.classList.contains('has-focus') !== inNav(el)) { nav.classList.toggle('has-focus', inNav(el)); eqStep(); }
     const row = rowOf(el);
     if (row) { row._mem = el; ensureX(row, el); }
     const s = active();
-    if (s && s.el.contains(el)) { s.focusEl = el; ensureY(s, row || el); }
+    if (s && s.el.contains(el)) { s.focusEl = el; ensureY(s, row || el, zone); }
     el._onfocus && el._onfocus(el);
   };
 
@@ -435,7 +528,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   function ensureX(row, el) {
     const tr = row.querySelector('.track');
     if (!tr || !tr.contains(el)) return;
-    const W = tr.parentNode.clientWidth, pad = 48, peek = 70;
+    const W = tr.parentNode.clientWidth, pad = 28, peek = 60;
     const last = tr.lastElementChild;
     const max = Math.max(0, last.offsetLeft + last.offsetWidth + pad - W);
     let x = tr._x || 0;
@@ -446,8 +539,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   }
 
   // Pages slide up: shelves snap to the top (every row lands in the same spot), lists just stay in view.
-  function ensureY(s, target) {
-    const page = s.page, H = s.el.clientHeight;
+  function ensureY(s, target, zone) {
+    const own = zone && zone._page, page = own || s.page, H = (own ? zone : s.el).clientHeight;
     let top = 0;
     for (let e = target; e && e !== page; e = e.offsetParent) top += e.offsetTop;
     const hgt = target.offsetHeight;
@@ -456,6 +549,12 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     else if (top - y < 70) y = top - 70;
     else if (top + hgt - y > H - 70) y = top + hgt - H + 70;
     y = Math.max(0, Math.min(y, page.offsetHeight - H));
+    if (y !== page._y) { page._y = y; page.style.transform = 'translateY(' + (-y) + 'px)'; }
+  }
+  // The mouse wheel: the page (or zone) under the pointer, as far as it goes.
+  function wheelBy(s, el, dy) {
+    const zone = zoneOf(el), own = zone && zone._page, page = own || s.page;
+    const y = Math.max(0, Math.min((page._y || 0) + dy, page.offsetHeight - (own ? zone : s.el).clientHeight));
     if (y !== page._y) { page._y = y; page.style.transform = 'translateY(' + (-y) + 'px)'; }
   }
   T.scrollTop = (s) => { s.page._y = 0; s.page.style.transform = ''; };
@@ -489,10 +588,10 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   function moveV(dir) {
     const s = active();
     if (inNav(cur)) {
-      if (dir > 0 && s) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s));
-      return;
+      const list = navItems();
+      return T.focus(list[list.indexOf(cur) + dir]);
     }
-    const scope = layer.classList.contains('on') ? layer : s && s.el;
+    const scope = layer.classList.contains('on') ? layer : zoneOf(cur) || (s && s.el);
     if (!scope) return;
     const rows = rowsIn(scope);
     const i = rows.indexOf(rowOf(cur));
@@ -500,20 +599,25 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       const t = pickIn(rows[j], cur);
       if (t) return T.focus(t);
     }
-    if (dir < 0 && scope !== layer) focusNav();
   }
 
+  // Local change: past the left end of a row comes the zone on its left, else the side menu; Right leaves it.
   function moveH(dir) {
+    const s = active();
+    if (inNav(cur)) {
+      if (dir > 0 && s) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s));
+      return;
+    }
     const row = rowOf(cur);
     if (!row) return;
-    const list = inNav(cur) ? [...nav.querySelectorAll('.f')].filter(visible) : focusables(row);
+    const list = focusables(row);
     const t = list[list.indexOf(cur) + dir];
     if (t) return T.focus(t);
-    // Past either end of a row: the neighbouring top tab, straight into its content.
-    // A row of one (a track in a list) is not a list to run off: it stays put.
-    if (inNav(cur) || list.length < 2 || layer.classList.contains('on')) return;
-    const ids = TABS.map((x) => x[0]).filter((id) => !tabEls[id].hidden), i = ids.indexOf(tab) + dir;
-    if (i >= 0 && i < ids.length) T.tab(ids[i], true);
+    if (layer.classList.contains('on') || !s) return;
+    const zones = [...s.el.querySelectorAll('.zone')].filter((z) => visible(z) && focusables(z).length);
+    const z = zoneOf(cur) && zones[zones.indexOf(zoneOf(cur)) + dir];
+    if (z) return T.focus(z._mem && visible(z._mem) ? z._mem : focusables(z)[0]);
+    if (dir < 0) focusNav();
   }
 
   function first(s) {
@@ -524,23 +628,65 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
 
   // ---------------------------------------------------------------- tabs, screens, back
 
-  const TABS = [['now', T.t('Сейчас играет')], ['home', T.t('Главная'), 'home'], ['browse', T.t('Обзор'), 'new'], ['radio', T.t('Радио'), 'radio'],
-    ['library', T.t('Медиатека'), 'albums'], ['search', T.t('Поиск'), 'search'], ['settings', '', 'settings']];
-  const pill = h('div', 'pill');
-  nav.append(pill);
-  const tabEls = {};
-  // Tabs open as soon as focus rests on them (no OK needed); the short wait skips the ones passed over.
+  // Local change: the side menu, always open, the library's sections under it. (Radio is gone: its page does
+  // not exist in every country.) LIB is also what the library screen loads.
+  const LIB = T.LIB = [
+    ['playlists', T.t('Плейлисты'), '/v1/me/library/playlists', { limit: 100, include: 'catalog' }],
+    ['recent', T.t('Недавние'), '/v1/me/library/recently-added', { limit: 25 }],
+    ['albums', T.t('Альбомы'), '/v1/me/library/albums', { limit: 100 }],
+    ['artists', T.t('Артисты'), '/v1/me/library/artists', { limit: 100, include: 'catalog' }],
+    ['songs', T.t('Песни'), '/v1/me/library/songs', { limit: 100 }],
+  ];
+  const TABS = [['now', T.t('Сейчас играет')], ['home', T.t('Главная'), 'home'], ['library', T.t('Медиатека'), 'albums'],
+    ['browse', T.t('Обзор'), 'new'], ['search', T.t('Поиск'), 'search'], ['settings', T.t('Настройки'), 'settings']];
+  const tabEls = {}, subEls = {};
+  T.libSection = LIB[0][0];
+  const navItems = () => [...nav.querySelectorAll('.f')].filter(visible);
+
+  // Who is signed in: the name and photo the app keeps on the TV (initials without a photo). OK: switch account.
+  const av = h('div', 'av'), acctName = h('span', 'nm');
+  const acct = h('div', { class: 'tab acct f', onok: () => T.menu(acctName.textContent, [
+    { label: T.t('Сменить аккаунт'), run: () => native.switchAccount() }, { label: T.t('Отмена'), run: () => {} }]) }, av, acctName);
+  if (native.profileName) nav.append(acct);
+  T.paintAccount = function () {
+    if (!native.profileName) return;
+    const name = native.profileName(), words = name.split(/\s+/).filter(Boolean);
+    const photo = (native.profilePhoto && native.profilePhoto()) || '';
+    acctName.textContent = name;
+    const initials = () => av.replaceChildren([words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => [...(w || '')][0] || '').join('').toUpperCase());
+    initials();
+    if (!photo) return;
+    const img = new Image();
+    img.onload = () => av.replaceChildren(img);
+    img.src = photo;
+  };
+  T.paintAccount();
+
+  // Items open as soon as focus rests on them (no OK needed); the short wait skips the ones passed over.
   let tabTimer = 0;
-  for (const [id, label, icon] of TABS) {
-    const t = h('div', { class: 'tab f', onok: () => T.tab(id), onfocus: () => {
+  function navItem(cls, here, go, ...kids) {
+    const t = h('div', { class: 'tab f' + cls, onok: go, onfocus: () => {
       clearTimeout(tabTimer);
-      tabTimer = setTimeout(() => { if (cur === t && id !== tab) T.tab(id); }, 220);
-    } },
-      icon ? T.icon(icon) : null, id === 'now' ? h('span', 'eq', h('i'), h('i'), h('i')) : null,
-      label ? h('span', { class: 'lb', 'data-t': label }, label) : null);
-    tabEls[id] = t;
-    pill.append(t);
+      tabTimer = setTimeout(() => { if (cur === t && !here()) go(); }, 220);
+    } }, kids);
+    nav.append(t);
+    return t;
   }
+  for (const [id, label, icon] of TABS) {
+    tabEls[id] = navItem('', () => id === tab, () => T.tab(id), icon ? T.icon(icon) : null,
+      id === 'now' ? h('span', 'eq', h('i'), h('i'), h('i')) : null, label);
+    if (id === 'library') for (const [sub, name] of LIB) {
+      subEls[sub] = navItem(' sub', () => tab === 'library' && T.libSection === sub, () => T.section(sub), name);
+    }
+  }
+  function markNav() {
+    for (const k in tabEls) {
+      tabEls[k].classList.toggle('sel', k === tab && k !== 'library');
+      tabEls[k].classList.toggle('open', k === tab && k === 'library');
+    }
+    for (const k in subEls) subEls[k].classList.toggle('sel', tab === 'library' && k === T.libSection);
+  }
+  const navEl = () => (tab === 'library' ? subEls[T.libSection] : tabEls[tab]) || tabEls.home;
 
   const stacks = {};
   let tab = null, prevTab = 'home';
@@ -558,30 +704,32 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     return s;
   }
 
-  // Screens cross-fade: the new one comes up over the old (opacity only, 0.15 s), then the old hides.
+  // Local change: screens are see-through (one backdrop for all), so the old one hides before the new one
+  // comes up (opacity only, 0.15 s); with lighter effects it is simply there.
   let shown = null, fadeT = 0;
   function show(s, focusIt) {
-    const prev = shown && shown !== s && shown.el.isConnected && !shown.el.hidden ? shown : null;
+    const fresh = shown !== s && T.pref('effects') === 'full';
     shown = s;
     clearTimeout(fadeT);
     for (const el of stage.children) {
       el.classList.remove('enter', 'in');
-      if (el !== s.el && (!prev || el !== prev.el)) el.hidden = true;
+      if (el !== s.el) el.hidden = true;
     }
     s.el.hidden = false;
-    if (prev) {
+    if (fresh) {
       s.el.classList.add('enter');
       void s.el.offsetWidth;
       s.el.classList.add('in');
-      fadeT = setTimeout(() => { prev.el.hidden = true; s.el.classList.remove('enter', 'in'); }, 170);
+      fadeT = setTimeout(() => s.el.classList.remove('enter', 'in'), 170);
     }
+    try { native.typing && native.typing(!!s.type); } catch (e) {}   // letters from a real keyboard (search)
     if (s.ghostNav && !nav.classList.contains('ghost')) {
       nav.style.transition = 'none';
       nav.classList.add('ghost');
       void nav.offsetWidth;
       nav.style.transition = '';
     } else nav.classList.toggle('ghost', !!s.ghostNav);
-    if (focusIt) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s) || tabEls[tab]);
+    if (focusIt) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s) || navEl());
     s.onshow && s.onshow();
     eqStep();
   }
@@ -607,9 +755,18 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       if (tab && tab !== 'now' && tab !== 'settings') prevTab = tab;
       tab = id;
       if (!stacks[id]) stacks[id] = [make(id)];
-      for (const k in tabEls) tabEls[k].classList.toggle('sel', k === id);
     }
+    markNav();
     show(active(), focusContent || !inNav(cur));
+  };
+  // Local change: a section of the library, from the side menu: its list, whatever was open on top of it.
+  T.section = function (id, focusContent) {
+    cancelOpen();
+    T.libSection = id;
+    const st = stacks.library;
+    while (st && st.length > 1) drop(st.pop());
+    if (st && st[0].pick) st[0].pick(id);
+    T.tab('library', focusContent);
   };
 
   // A detail page stays behind the card that opened it (spinner on the card) until it has its data,
@@ -658,7 +815,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     if (st && st.length > 1) {
       const old = st.pop();
       show(active(), true);
-      setTimeout(() => drop(old), 300);                         // after it has faded out
+      drop(old);
       return true;
     }
     if (inNav(cur) && tab === 'home') return false;         // home tab, at the bar: leave the app
@@ -668,7 +825,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     return false;
   }
 
-  function focusNav() { T.focus(tabEls[tab] || tabEls.home); }
+  function focusNav() { T.focus(navEl()); }
 
   T.key = function (k) {
     try {
@@ -683,13 +840,59 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
         case 'down': moveV(1); return true;
         case 'left': moveH(-1); return true;
         case 'right': moveH(1); return true;
-        case 'ok': if (cur && cur._onok) cur._onok(cur); return true;
-        case 'hold': if (cur && cur._onhold) cur._onhold(cur); else if (cur && cur._onok) cur._onok(cur); return true;
+        case 'ok': if (!T.authed && !signinEl) return waitOk(); if (cur && cur._onok) cur._onok(cur); return true;
+        case 'hold': if (!T.authed && !signinEl) return waitOk(); if (cur && cur._onhold) cur._onhold(cur); else if (cur && cur._onok) cur._onok(cur); return true;
         case 'back': return back();
       }
     } catch (e) { console.log('amtv key', e); }
     return false;
   };
+
+  // OK before the sign-in is checked (the kept Home is already up): done as soon as it is.
+  let okWaits = null;
+  function waitOk() {
+    const el = cur;
+    if (!el || okWaits === el) return true;
+    if (!okWaits) authed.then(() => { const w = okWaits; okWaits = null; T.busy(false, w); if (cur === w && w._onok) w._onok(w); });
+    else T.busy(false, okWaits);
+    okWaits = el;
+    T.busy(true, el);
+    return true;
+  }
+  // Letters typed on a real keyboard (or the PC's, through the mirror), for the search screen.
+  T.type = (c) => { const s = active(); if (T.visible && s && s.type && !layer.classList.contains('on')) s.type(c); };
+
+  // Local change: the mouse. A click is focus + OK, a long press is a held OK, the wheel scrolls.
+  let press = null;
+  const unpress = () => { if (press) clearTimeout(press.timer); press = null; };
+  root.addEventListener('pointerdown', (e) => {
+    unpress();
+    const s = active();
+    if (e.button || !T.visible) return;
+    lastKey = Date.now();
+    if (s && s.poke && !layer.classList.contains('on') && s.poke()) return;   // it only woke the player's controls
+    const f = e.target.closest && e.target.closest('.f');
+    if (layer.classList.contains('on') && !(f && layer.contains(f))) { if (!e.target.closest('.menu')) T.closeMenu(); return; }
+    if (!f || f.closest('[hidden]')) return;
+    const p = press = { f, x: e.clientX, y: e.clientY };
+    p.timer = setTimeout(() => { if (press !== p) return; press = null; T.focus(f); T.key('hold'); }, 600);
+  });
+  root.addEventListener('pointermove', (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) unpress(); });
+  root.addEventListener('pointercancel', unpress);
+  root.addEventListener('pointerup', () => {
+    if (!press) return;
+    const f = press.f;
+    unpress();
+    if (!f.isConnected || f.closest('[hidden]')) return;
+    T.focus(f);
+    T.key('ok');
+  });
+  root.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    lastKey = Date.now();
+    const s = active();
+    if (T.visible && s && !layer.classList.contains('on')) wheelBy(s, e.target, e.deltaY);
+  }, { passive: false });
 
   // ---------------------------------------------------------------- toast, menus, errors
 
@@ -707,7 +910,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   T.menu = function (title, items) {
     menuReturn = cur;
     menuOpenedAt = Date.now();
-    layer.replaceChildren(h('div', 'menu', title ? h('div', 'hd', title) : null,
+    layer.replaceChildren(h('div', 'menu glass', title ? h('div', 'hd', title) : null,
       items.map((it) => h('div', { class: 'mi f row' + (it.on ? ' on' : ''), onok: () => {
         if (Date.now() - menuOpenedAt < 600) return;
         T.closeMenu();
@@ -720,7 +923,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     layer.classList.remove('on');
     layer.replaceChildren();
     if (menuReturn && menuReturn.isConnected) T.focus(menuReturn);
-    else { const s = active(); if (s) T.focus(first(s) || tabEls[tab]); }
+    else { const s = active(); if (s) T.focus(first(s) || navEl()); }
   };
 
   T.loading = (s) => {
@@ -731,12 +934,84 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     console.log('amtv fail ' + s.name, e);
     s.page.replaceChildren(...[
       h('div', 'msg err', T.t('Не удалось загрузить. ') + T.plain(e && (e.errorCode || e.message) || '')),
-      retry ? h('div', { class: 'row', style: 'margin: 0 48px' }, h('div', { class: 'btn f', onok: retry }, T.t('Повторить'))) : null].filter(Boolean));
+      retry ? h('div', { class: 'row', style: 'margin: 0 var(--gut)' }, h('div', { class: 'btn f', onok: retry }, T.t('Повторить'))) : null].filter(Boolean));
     T.ready(s);
   };
   T.empty = (s, text) => { s.page.append(h('div', 'msg', text)); };
 
   // ---------------------------------------------------------------- shared building blocks
+
+  // Local change: a playlist without a picture gets one made from its songs' covers (four, or one when there
+  // are fewer). Only for those on screen or nearly, two at a time; the addresses are kept for a day, or until
+  // the playlist changes. Nothing is written to the account.
+  const artOf = (x) => {
+    const a = x.attributes || {}, c = x.relationships && x.relationships.catalog && x.relationships.catalog.data;
+    return (a.artwork && a.artwork.url && a.artwork) || (c && c[0] && c[0].attributes && c[0].attributes.artwork) || null;
+  };
+  let covering = 0;
+  const coverLine = [];
+  const coverEye = new IntersectionObserver((list) => {
+    for (const e of list) if (e.isIntersecting) { coverEye.unobserve(e.target); coverLine.push(e.target); }
+    coverNext();
+  }, { rootMargin: '200px' });
+  listeners.push(() => coverEye.disconnect());
+  function coverNext() {
+    while (covering < 2 && coverLine.length) {
+      const el = coverLine.shift();
+      if (!el.isConnected) continue;
+      covering++;
+      fillCover(el).catch((e) => console.log('amtv cover', e)).finally(() => { covering--; coverNext(); });
+    }
+  }
+  async function fillCover(el) {
+    const x = el._cover, key = COVERS + x.id, stamp = (x.attributes || {}).lastModifiedDate || '', now = era;
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+    let urls = kept && kept.stamp === stamp && Date.now() - kept.t < 864e5 ? kept.urls : null;
+    if (!urls) {
+      const lib = /^p\./.test(x.id);
+      const r = await T.api((lib ? '/v1/me/library/playlists/' : '/v1/catalog/{sf}/playlists/') + x.id + '/tracks', { limit: 20 });
+      if (now !== era) return;
+      urls = [...new Set((r.data || []).map((t) => { const a = artOf(t); return a && a.url; }).filter(Boolean))].slice(0, 4);
+      if (urls.length < 4) urls = urls.slice(0, 1);
+      try { if (urls.length) localStorage.setItem(key, JSON.stringify({ t: Date.now(), stamp, urls })); } catch (e) {}
+    }
+    if (!urls.length) return;
+    const px = urls.length > 1 ? el._px / 2 : el._px;
+    el.classList.toggle('one', urls.length === 1);
+    el.replaceChildren(...urls.map((url) => {
+      const img = T.img(T.art({ url }, px));
+      img.onerror = () => {                                    // an address that no longer works: asked again next time
+        try { localStorage.removeItem(key); } catch (e) {}
+        img.style.visibility = 'hidden';
+      };
+      return img;
+    }));
+  }
+  T.cover = function (x, px, cls) {
+    const a = artOf(x);
+    if (a || !/playlists/.test(x.type || '')) return T.img(T.art(a, px), cls);
+    const el = h('div', (cls ? cls + ' ' : '') + 'noart mosaic', T.icon('playlists'));
+    el._cover = x;
+    el._px = px;
+    coverEye.observe(el);
+    return el;
+  };
+
+  // Local change: a long list is built a part at a time (the first one at once), so its screen opens quickly.
+  T.parts = function (box, items, make, size) {
+    let at = 0;
+    const add = () => {
+      if (at && !box.isConnected) return;
+      const part = items.slice(at, at + size);
+      box.append(...part.map((x, i) => make(x, at + i)));
+      at += part.length;
+      if (at < items.length) setTimeout(add, 60);
+      else if (box._built) box._built();
+    };
+    add();
+    return box;
+  };
 
   // A horizontal shelf of cards. items: API resources. opts: {w, h, round, wide}
   T.shelf = function (title, items, opts) {
@@ -752,13 +1027,12 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     opts = opts || {};
     const a = x.attributes || {};
     const w = opts.w || 130, hh = opts.h || w;
-    const artwork = (opts.wide && (a.editorialArtwork && (a.editorialArtwork.superHeroWide || a.editorialArtwork.subscriptionHero))) || a.artwork
-      || (x.relationships && x.relationships.catalog && x.relationships.catalog.data[0] && x.relationships.catalog.data[0].attributes.artwork);
+    const artwork = (opts.wide && (a.editorialArtwork && (a.editorialArtwork.superHeroWide || a.editorialArtwork.subscriptionHero))) || artOf(x);
     const sub = opts.sub != null ? opts.sub : (a.artistName || a.curatorName || (x.type === 'stations' ? T.t('Станция') : ''));
     return h('div', { class: 'card f' + (opts.round || /artists/.test(x.type) ? ' round' : ''), style: '--w:' + w + 'px',
       onok: () => T.activate(x), onhold: () => T.itemMenu(x), onfocus: () => T.dwell(x) },
       h('div', { class: 'art', style: 'background:' + T.color(artwork) },
-        T.img(T.art(artwork, w * 2, hh * 2)), x.type === 'stations' && a.isLive ? h('span', 'badge', 'LIVE') : null),
+        artwork ? T.img(T.art(artwork, w * 2, hh * 2)) : T.cover(x, w * 2), x.type === 'stations' && a.isLive ? h('span', 'badge', 'LIVE') : null),
       h('div', 't1', T.title(x)), sub ? h('div', 't2', sub) : null);
   };
 
@@ -899,7 +1173,12 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     if (on !== awake) { awake = on; try { native.playing && native.playing(on); } catch (e) {} }
     if (!played && mk && mk.playbackState === 2) played = true;
     tabEls.now.hidden = !played && tab !== 'now';
+    onPlayingItem();
     eqStep();
+  }
+  function onPlayingItem() {
+    const np = T.mk() && T.mk().nowPlayingItem;
+    if (np) T.backdrop((np.attributes && np.attributes.artwork) || np.artwork);
   }
   T.on = function (ev, fn, s) {
     const mk = T.mk();
@@ -983,11 +1262,18 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   // ---------------------------------------------------------------- show / hide / boot
 
   T.visible = false;
+  let again = null;                                           // rebuilt screens (rebuildScreens): the one that was up
+  let opened = false;                                         // the first screen of this start is the one chosen in Settings
   T.show = function () {
     T.visible = true;
     tvMode(true);
     native.mode('tv');
-    if (!tab) T.tab('home', true);
+    if (!tab) {
+      const start = T.pref('start');
+      T.tab(again || (opened ? 'home' : start), true);
+      opened = true;
+      again = null;
+    }
     else show(active(), !cur || !cur.isConnected);
   };
   T.hide = function () {
@@ -1085,7 +1371,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   // MusicKit switches storefronts in place, so the screens are just built again; the app remembers it
   // and opens that storefront from the next start on (reopening the site only if the switch fails).
   const SF_KEY = 'amtv.account.storefront';
-  async function checkStorefront(mk) {
+  // Local change: hold() true: the caller builds the screens itself (right after a sign-in), once.
+  async function checkStorefront(mk, hold) {
     if (!mk.isAuthorized) return;
     try {
       const r = await T.send('GET', '/v1/me/storefront');
@@ -1096,12 +1383,37 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       if (sf !== was) {
         diag({ ev: 'storefront', from: was, to: sf });
         try { mk.storefrontId = sf; } catch (e) {}
-        if (String(mk.storefrontId).toLowerCase() === sf) rebuildScreens();
+        if (String(mk.storefrontId).toLowerCase() === sf && !(hold && hold())) rebuildScreens();
       }
       if (native.storefront) native.storefront(sf, String(mk.storefrontId || '').toLowerCase());
     } catch (e) {
       console.log('amtv storefront', e);
     }
+  }
+  // Signed in just now, maybe as someone else and in another country: a message while the storefront is
+  // checked (8 s at most), then every screen is built once.
+  let entering = false;
+  async function enter(mk) {
+    if (entering) return;                                    // Apple can report the same sign-in twice
+    entering = true;
+    T.forget('');
+    const page = signinEl.querySelector('.page');
+    page.replaceChildren(h('h1', { style: 'margin-top:190px;text-align:center' }, T.t('Загружаю вашу музыку…')));
+    T.busy(true);
+    let waiting = true;
+    await Promise.race([checkStorefront(mk, () => waiting), new Promise((r) => setTimeout(r, 8000))]);
+    waiting = false;
+    entering = false;
+    T.busy(false);
+    if (!signinEl) return;
+    if (!mk.isAuthorized) { signinEl.remove(); signinEl = null; return T.signin(); }
+    signinEl.remove();
+    signinEl = null;
+    nav.hidden = false;
+    T.toast(T.t('Вы вошли в Apple Music'));
+    rebuildScreens();
+    if (tab) T.show();                                       // on Now Playing, which is not rebuilt
+    T.flushPlay();
   }
   // Catalog ids and editorial are per storefront: every screen but Now Playing is built again.
   function rebuildScreens() {
@@ -1111,15 +1423,18 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       for (const s of stacks[k]) drop(s);
       delete stacks[k];
     }
-    if (tab !== 'now') { tab = null; if (T.visible && !signinEl) T.show(); }
+    cancelOpen();
+    if (tab !== 'now') { again = tab; tab = null; if (T.visible && !signinEl) T.show(); }
     preloadSoon();
   }
   // Local change: once the first screen is up, quietly load what the other tabs open with.
   let preloadT = 0;
   function preloadSoon() {
     clearTimeout(preloadT);
-    preloadT = setTimeout(() => { if (T.mk().isAuthorized && T.preload) T.preload(); }, 3500);
+    preloadT = setTimeout(() => { if (T.mk() && T.mk().isAuthorized && T.preload) T.preload(); }, 3500);
   }
+  // Preloading waits while the remote is in use, so it never competes with what was asked for.
+  T.quiet = async () => { while (Date.now() - lastKey < 1500) await new Promise((r) => setTimeout(r, 500)); };
   // Before playing a launch command, the storefront must be right; checked first unless already known.
   async function storefrontThenPlay(mk) {
     let known = null;
@@ -1139,6 +1454,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       if (!mk.isAuthorized) return;
       const a = (r && r.data && r.data[0] && r.data[0].attributes) || {};
       native.account(true, String(a.name || ''), T.art(a.artwork, 400).replace('{c}', 'cc'));
+      [0, 3000, 10000].forEach((ms) => setTimeout(T.paintAccount, ms));    // the photo takes a moment to come in
     } catch (e) {
       if (mk.isAuthorized) native.account(!!e && e.errorCode === 404, '', '');
     }
@@ -1150,19 +1466,51 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   function signedOut(mk) {
     if (mk.isAuthorized || signinEl) return;
     if (mk.playbackState === 2) mk.pause();
+    leave();
     T.signin();
     T.toast(T.t('Вход в Apple Music слетел — войдите снова'));
   }
+  // Local change: nothing of an account that is gone stays on the TV or on screen.
+  const IN_KEY = 'amtv.account.in';
+  function leave() {
+    try { localStorage.removeItem(IN_KEY); } catch (e) {}
+    T.forget('');
+    cancelOpen();
+    for (const k of Object.keys(stacks)) {
+      for (const s of stacks[k]) drop(s);
+      delete stacks[k];
+    }
+    tab = again = null;
+    cur = null;
+  }
+  T.left = leave;
+  T.libraryView = () => { const s = stacks.library && stacks.library[0]; if (s && s.onview) s.onview(); };
+  // Signed in last time and Home is kept (this profile's own data): it shows right away, while the site's
+  // player starts and the sign-in is checked. Until then nothing is requested, and OK waits (waitOk).
+  function early() {
+    try {
+      if (tab || localStorage.getItem(IN_KEY) !== '1' || T.pref('start') !== 'home' || window.__amtvPlay) return;
+      if (!T.homeKept || !T.homeKept()) return;
+      T.show();
+    } catch (e) { console.log('amtv early', e); }
+  }
+  T.kept = (path, params) => {
+    try { return some(JSON.parse(localStorage.getItem(STORE + path.replace('{sf}', T.sf()) + '?' + JSON.stringify(params || {})))); } catch (e) { return false; }
+  };
   T.boot = async function () {
     const mk = T.mk();
-    if (!mk) return setTimeout(T.boot, 300);
+    if (!T.early) { T.early = true; early(); }
+    if (!mk) return setTimeout(T.boot, 100);
     if (T.booting) return;
     T.booting = true;
     T.status(T.t('Проверяю вход в Apple ID…'));
     await settled(mk);
     diag(Object.assign({ ev: 'start', path: location.pathname }, mkState(mk)));
     T.status(mk.isAuthorized ? T.t('Собираю главную…') : T.t('Нужен вход в Apple ID'));
+    if (mk.isAuthorized) { try { localStorage.setItem(IN_KEY, '1'); } catch (e) {} letIn(); }
+    else leave();
     T.on('playbackStateDidChange', onState);
+    T.on('nowPlayingItemDidChange', onPlayingItem);
     onState();
     T.on('authorizationStatusDidChange', () => {
       diag(Object.assign({ ev: mk.isAuthorized ? 'signed-in' : 'signed-out' }, mkState(mk)));
@@ -1170,9 +1518,10 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       if (!mk.isAuthorized) { outTimer = setTimeout(() => signedOut(mk), 3000); return; }
       const fresh = !!signinEl;
       if (!fresh) cache.clear();
+      try { localStorage.setItem(IN_KEY, '1'); } catch (e) {}
+      letIn();
       reportAccount(mk, fresh);
-      if (signinEl) { signinEl.remove(); signinEl = null; nav.hidden = false; T.toast(T.t('Вы вошли в Apple Music')); }
-      if (fresh) rebuildScreens();                // Local change: maybe another account: nothing of the old one
+      if (fresh) { T.visible = true; tvMode(true); native.mode('tv'); return enter(mk); }
       T.show();
       storefrontThenPlay(mk);
     });
@@ -1231,5 +1580,6 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     T.splashDone();
   };
 
+  applyPrefs();
   // Started by tv_player.js, the last file: by then every screen builder is registered.
 })();

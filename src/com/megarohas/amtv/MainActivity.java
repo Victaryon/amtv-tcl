@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
     private int keyboard;                                     // height of the TV keyboard while it is up
     private boolean tv;                                       // our TV interface is up (else: the site + cursor)
     private boolean okDown, okHeld;
+    private boolean typing;                                   // the search screen takes letters from a real keyboard
+    private boolean pointer;                                  // site mode with the pointer (Settings; else the arrows)
     private boolean pageReady;
     private View splash;                                      // until the TV interface says it has a screen
     private TextView splashStatus;
@@ -155,7 +157,7 @@ public class MainActivity extends Activity {
         // re-running the scripts would tear the interface down and build it again.
         signinJs = raw("signin");
         pageJs = "window.__amtvVersion=" + js(versionName()) + ";\nif(!window.__amtvLoaded){window.__amtvLoaded=true;\n" + raw("page") + "\n" + raw("brand") + "\n" + raw("tv_i18n") + "\n" + raw("tv_core")
-                + "\n" + raw("tv_screens") + "\n" + raw("tv_player") + "\n" + raw("media") + "\nwindow.__tv&&__tv.boot();\n}";
+                + "\n" + raw("tv_screens") + "\n" + raw("tv_player") + "\n" + raw("media") + "\n" + raw("site") + "\nwindow.__tv&&__tv.boot();\n}";
         web.loadUrl(home());
         playFrom(getIntent());
         IntentFilter f = new IntentFilter(Intent.ACTION_DREAMING_STARTED);
@@ -178,6 +180,14 @@ public class MainActivity extends Activity {
         super.onStop();
         started = false;
         pages.postDelayed(pauseIfLeft, 1200);
+    }
+
+    // Local change: the page keeps Android's focus. Without it, the first arrow after a click of the mouse was
+    // spent on leaving touch mode and never got here.
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has && popups.isEmpty() && !web.hasFocus()) web.requestFocus();
     }
 
     // Already running (singleTask): a voice command or adb asking for something to play.
@@ -415,7 +425,7 @@ public class MainActivity extends Activity {
         statusFading = false;
         pages.removeCallbacks(statusPump);
         pages.removeCallbacks(splashTimeout);
-        if (!tv) { cursor.setVisibility(View.VISIBLE); cursor.show(); }   // no TV interface: the site needs the pointer
+        if (!tv) showCursor();                                // no TV interface: the site
         v.animate().alpha(0).setDuration(300).withEndAction(() -> {
             for (android.animation.Animator a : splashAnims) a.cancel();
             splashAnims.clear();
@@ -666,6 +676,28 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> setTv("tv".equals(m)));
         }
 
+        /** Local change: the search screen is up, and takes letters from a real keyboard. */
+        @JavascriptInterface
+        public void typing(boolean on) {
+            runOnUiThread(() -> typing = on);
+        }
+
+        /** Local change: the pointer in the site, chosen in Settings. */
+        @JavascriptInterface
+        public void pointer(boolean on) {
+            runOnUiThread(() -> pointer = on);
+        }
+
+        /** Local change: the open profile's photo, as kept on the TV, small ("" = none). Nothing else of the account. */
+        @JavascriptInterface
+        public String profilePhoto() {
+            android.graphics.Bitmap b = Account.photo(MainActivity.this, slot());
+            if (b == null) return "";
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            android.graphics.Bitmap.createScaledBitmap(b, 96, 96, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out);
+            return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+        }
+
         /** The page focused a text field from a remote key (not a user gesture), so Chromium won't. */
         @JavascriptInterface
         public void keyboard() {
@@ -799,8 +831,9 @@ public class MainActivity extends Activity {
 
     private void setTv(boolean on) {
         tv = on;
-        cursor.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
-        if (!on) cursor.show();
+        if (on) cursor.setVisibility(View.INVISIBLE);
+        else showCursor();
+        web.evaluateJavascript("window.__amtvSite&&__amtvSite.on(" + (!on && !pointer) + ")", null);
         Log.i(TAG, on ? "tv mode" : "site mode");
     }
 
@@ -830,6 +863,44 @@ public class MainActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    /** Text from a real keyboard, for the search screen: as JSON, so any character is just text. */
+    private void type(String text) {
+        web.evaluateJavascript("window.__tv&&__tv.type(" + org.json.JSONObject.quote(text) + ")", null);
+    }
+
+    /** Local change: in the site the arrows move a focus ring (site.js); the pointer is for popups, or by choice. */
+    private boolean usesCursor() {
+        return pointer || !popups.isEmpty() || !pageReady;
+    }
+
+    private void showCursor() {
+        boolean on = usesCursor() && !signinOnTop();
+        cursor.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        if (on) cursor.show();
+    }
+
+    private boolean siteOkDown;
+
+    /** The site with the remote: arrows move site.js's ring, OK taps what is inside it, like a finger. */
+    private boolean siteDispatch(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        String dir = k == KeyEvent.KEYCODE_DPAD_UP ? "up" : k == KeyEvent.KEYCODE_DPAD_DOWN ? "down"
+                : k == KeyEvent.KEYCODE_DPAD_LEFT ? "left" : k == KeyEvent.KEYCODE_DPAD_RIGHT ? "right" : null;
+        if (dir != null) {
+            if (down) web.evaluateJavascript("window.__amtvSite&&__amtvSite.key('" + dir + "')", null);
+        } else if (down && e.getRepeatCount() == 0) {
+            siteOkDown = true;
+        } else if (!down && siteOkDown) {                     // only a press that started here
+            siteOkDown = false;
+            web.evaluateJavascript("window.__amtv&&__amtv.wake(2500);window.__amtvSite?__amtvSite.key('ok'):''", r -> {
+                Matcher t = Pattern.compile("tap:(\\d+),(\\d+)").matcher(r == null ? "" : r);
+                if (t.find()) tapAt(web, Float.parseFloat(t.group(1)), Float.parseFloat(t.group(2)));
+            });
+        }
+        return true;
     }
 
     private boolean signinOnTop() {
@@ -892,7 +963,7 @@ public class MainActivity extends Activity {
         pages.removeView(p);
         p.destroy();
         keyboardMode();
-        if (!tv && popups.isEmpty()) cursor.setVisibility(View.VISIBLE);
+        if (!tv && popups.isEmpty()) showCursor();
         Log.i(TAG, "popup closed");
         if (popups.isEmpty()) keepSession();
     }
@@ -944,7 +1015,17 @@ public class MainActivity extends Activity {
         if (splash != null && k != KeyEvent.KEYCODE_BACK) return true;   // nothing to press yet
         if (tv && tvDispatch(e)) return true;
         if (signinOnTop() && signinDispatch(e)) return true;
-        if (!tv && Cursor.handles(k)) return cursor.onKey(e);
+        if (!tv && Cursor.handles(k)) {
+            if (usesCursor()) { showCursor(); return cursor.onKey(e); }
+            return siteDispatch(e);
+        }
+        if (tv && typing && !e.isCtrlPressed() && !e.isAltPressed() && !e.isMetaPressed()) {
+            int c = k == KeyEvent.KEYCODE_DEL ? '\b' : e.getUnicodeChar();
+            if (c == '\b' || (c >= ' ' && (c & android.view.KeyCharacterMap.COMBINING_ACCENT) == 0)) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) type(c == '\b' ? "\b" : new String(Character.toChars(c)));
+                return true;
+            }
+        }
         if (k == KeyEvent.KEYCODE_BACK) {
             if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) back();
             return true;
@@ -982,7 +1063,7 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        cursor.show();
+        if (usesCursor()) cursor.show();
         if (!popups.isEmpty()) {
             WebView p = top();
             if (p.canGoBack()) p.goBack();
