@@ -44,7 +44,12 @@
 .np .tb.sm { width: 40px; height: 40px; color: #8a8a8e; }
 .np .tb.on { color: #fa233b; }
 .np .tb.focus { background: rgba(255,255,255,.16); transform: scale(1.1); }
-.np .pr { margin-top: 14px; padding: 6px 0; }
+.np .pr { margin: 14px -12px 0; padding: 8px 12px; border-radius: 12px; transition: background .2s ease, box-shadow .2s ease; }
+.np .pr.focus { background: rgba(255,255,255,.12); box-shadow: 0 0 0 2px rgba(255,255,255,.75); }
+.np .pr.scrub { background: rgba(255,255,255,.2); box-shadow: 0 0 0 2px #fff; }
+.np .pr.scrub .bar { height: 10px; }
+.np .pr .hint { opacity: 0; transition: opacity .2s ease; font-size: 13px; }
+.np .pr.focus .hint { opacity: .85; }
 .np .bar { height: 4px; border-radius: 3px; background: rgba(255,255,255,.27); overflow: hidden; transition: height .15s; }
 .np .pr.focus .bar { height: 7px; }
 .np .fill { height: 100%; background: #fa233b; transform-origin: 0 50%; transform: scaleX(0); }
@@ -195,7 +200,16 @@
     });
     bLyr.classList.toggle('on', showLyr);
     const fill = h('div', 'fill'), tNow = h('span', null, '0:00'), tDur = h('span', null, '0:00');
-    const pr = h('div', { class: 'pr f row', onok: () => bPlay._onok() }, h('div', 'bar', fill), h('div', 'tm', tNow, tDur));
+    // Local change: OK on the bar starts seeking (←/→ then move 10 s); OK, Back, ↑ or ↓ ends it. Without
+    // that, passing over the bar with the arrows jumped through the song.
+    const hint = h('span', 'hint', T.t('OK: перемотка'));
+    let scrubbing = false;
+    const setScrub = (on) => {
+      scrubbing = on;
+      pr.classList.toggle('scrub', on);
+      hint.textContent = on ? T.t('← → перемотка · OK готово') : T.t('OK: перемотка');
+    };
+    const pr = h('div', { class: 'pr f row', onok: () => setScrub(!scrubbing) }, h('div', 'bar', fill), h('div', 'tm', tNow, hint, tDur));
     const chrome = h('div', 'chrome', h('div', 'tr row', bFav, bShuffle, bPrev, bPlay, bNext, bRepeat, bLyr), pr);
     const drift = h('div', 'drift', live, cover, ti, ar);
     const left = h('div', 'left', drift, chrome);
@@ -209,7 +223,9 @@
     // after the last press (a seek per press made the player stall and stutter through the tunnel).
     let scrubTo = null, scrubTimer = 0, seekingTo = null, seekUntil = 0;
     pr._onkey = (k) => {
+      if (scrubbing && (k === 'back' || k === 'up' || k === 'down')) { setScrub(false); return k === 'back'; }
       if (k !== 'left' && k !== 'right') return false;
+      if (!scrubbing) return true;                             // not seeking: the arrows do nothing here
       const dur = mk.currentPlaybackDuration || 0;
       if (!dur) return true;
       const from = scrubTo != null ? scrubTo : seekingTo != null ? seekingTo : pos() / 1000;
@@ -245,6 +261,7 @@
       left.style.setProperty('--dy', (left.clientHeight / 2 - mid) + 'px');
     }
     function goIdle() {
+      if (scrubbing) setScrub(false);
       center();
       s.el.classList.add('idle');
       if (s.el.contains(T.cur())) T.focus(bPlay);              // back from idle lands on play/pause

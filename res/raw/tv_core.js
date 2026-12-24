@@ -175,29 +175,40 @@
   // Apple's AMP sometimes answers 500 "Upstream Service Error" (~1 in 10): retried.
   // persist: also kept on the box between launches (home, browse, radio): shown at once on the next
   // start while a fresh copy loads quietly for the time after.
+  // Local change: a kept copy past its time is still shown at once, with a fresh one loading behind it; an
+  // empty answer is never kept; and answers asked for before T.forget() are not kept after it (era).
   const cache = new Map(), STORE = 'amtv.api.';
+  let era = 0;
+  const some = (d) => !!d && !(Array.isArray(d.data) && !d.data.length);
   T.api = function (path, params, ttl, persist) {
     path = path.replace('{sf}', T.sf());
     const key = path + '?' + JSON.stringify(params || {});
     const hit = cache.get(key);
+    const now = era;
     if (hit && Date.now() - hit.t < (ttl || 5 * 60e3)) return hit.p;
+    if (persist && hit) {
+      hit.t = Date.now();
+      fetchFresh(key, path, params).then((d) => keep(key, d, now)).catch(() => {});
+      return hit.p;
+    }
     if (persist && !hit) {
       let stored = null;
       try { stored = JSON.parse(localStorage.getItem(STORE + key)); } catch (e) {}
-      if (stored) {
+      if (some(stored)) {
         const p = Promise.resolve(stored);
         cache.set(key, { t: Date.now(), p });
-        fetchFresh(key, path, params).then((d) => keep(key, d)).catch(() => {});
+        fetchFresh(key, path, params).then((d) => keep(key, d, now)).catch(() => {});
         return p;
       }
     }
     const p = fetchFresh(key, path, params);
     cache.set(key, { t: Date.now(), p });
-    p.catch(() => cache.delete(key));
-    if (persist) p.then((d) => keep(key, d)).catch(() => {});
+    p.catch(() => { if ((cache.get(key) || {}).p === p) cache.delete(key); });
+    if (persist) p.then((d) => keep(key, d, now)).catch(() => {});
     return p;
   };
-  function keep(key, data) {
+  function keep(key, data, from) {
+    if (from !== era || !some(data)) return;
     cache.set(key, { t: Date.now(), p: Promise.resolve(data) });
     try { localStorage.setItem(STORE + key, JSON.stringify(data)); } catch (e) { /* quota: just not kept */ }
   }
@@ -213,6 +224,7 @@
     })();
   }
   T.forget = (prefix) => {
+    era++;
     for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(STORE + prefix)) localStorage.removeItem(k); } catch (e) {}
   };
@@ -321,7 +333,7 @@ img { display: block; }
 .screen { position: absolute; inset: 64px 0 0 0; overflow: hidden; background: #000; }
 .screen.full { inset: 0; }
 .screen.enter { z-index: 3; opacity: 0; }
-.screen.enter.in { opacity: 1; transition: opacity .25s ease-out; }
+.screen.enter.in { opacity: 1; transition: opacity .15s ease-out; }
 .page { position: relative; padding: 24px 0 100px; transition: transform .25s ease-out; will-change: transform; }
 
 h1 { font-size: 26px; font-weight: 700; letter-spacing: -.4px; margin: 4px 48px 18px; }
@@ -522,7 +534,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   for (const [id, label, icon] of TABS) {
     const t = h('div', { class: 'tab f', onok: () => T.tab(id), onfocus: () => {
       clearTimeout(tabTimer);
-      tabTimer = setTimeout(() => { if (cur === t && id !== tab) T.tab(id); }, 500);
+      tabTimer = setTimeout(() => { if (cur === t && id !== tab) T.tab(id); }, 220);
     } },
       icon ? T.icon(icon) : null, id === 'now' ? h('span', 'eq', h('i'), h('i'), h('i')) : null,
       label ? h('span', { class: 'lb', 'data-t': label }, label) : null);
@@ -546,7 +558,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     return s;
   }
 
-  // Screens cross-fade: the new one comes up over the old (opacity only, 0.25 s), then the old hides.
+  // Screens cross-fade: the new one comes up over the old (opacity only, 0.15 s), then the old hides.
   let shown = null, fadeT = 0;
   function show(s, focusIt) {
     const prev = shown && shown !== s && shown.el.isConnected && !shown.el.hidden ? shown : null;
@@ -561,7 +573,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       s.el.classList.add('enter');
       void s.el.offsetWidth;
       s.el.classList.add('in');
-      fadeT = setTimeout(() => { prev.el.hidden = true; s.el.classList.remove('enter', 'in'); }, 270);
+      fadeT = setTimeout(() => { prev.el.hidden = true; s.el.classList.remove('enter', 'in'); }, 170);
     }
     if (s.ghostNav && !nav.classList.contains('ghost')) {
       nav.style.transition = 'none';
@@ -756,7 +768,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     clearTimeout(dwellT);
     dwellT = setTimeout(() => {
       try { if (x.type === 'stations') T.warmConnections(); else if (T.prefetch) T.prefetch(x); } catch (e) {}
-    }, 350);
+    }, 250);
   };
 
   // What OK on a card does, by resource type.
@@ -1093,13 +1105,20 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   }
   // Catalog ids and editorial are per storefront: every screen but Now Playing is built again.
   function rebuildScreens() {
-    cache.clear();
+    T.forget('');                                 // Local change: the kept copies too, not just this start's
     for (const k of Object.keys(stacks)) {
       if (k === 'now') continue;
       for (const s of stacks[k]) drop(s);
       delete stacks[k];
     }
     if (tab !== 'now') { tab = null; if (T.visible && !signinEl) T.show(); }
+    preloadSoon();
+  }
+  // Local change: once the first screen is up, quietly load what the other tabs open with.
+  let preloadT = 0;
+  function preloadSoon() {
+    clearTimeout(preloadT);
+    preloadT = setTimeout(() => { if (T.mk().isAuthorized && T.preload) T.preload(); }, 3500);
   }
   // Before playing a launch command, the storefront must be right; checked first unless already known.
   async function storefrontThenPlay(mk) {
@@ -1108,6 +1127,21 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     if (mk.isAuthorized && known !== String(mk.storefrontId || '').toLowerCase()) await checkStorefront(mk);
     else checkStorefront(mk);
     T.flushPlay();
+  }
+
+  // Local change: the account's own Apple Music name and photo, for "Who's listening?" (the app keeps them on
+  // the TV). Someone without an Apple Music profile (404) has neither; any other failure keeps what was there.
+  async function reportAccount(mk, fresh) {
+    if (!native.account || !mk.isAuthorized) return;
+    if (fresh) native.accountGone();              // signed in just now, maybe as someone else
+    try {
+      const r = await T.send('GET', '/v1/me/social-profile');
+      if (!mk.isAuthorized) return;
+      const a = (r && r.data && r.data[0] && r.data[0].attributes) || {};
+      native.account(true, String(a.name || ''), T.art(a.artwork, 400).replace('{c}', 'cc'));
+    } catch (e) {
+      if (mk.isAuthorized) native.account(!!e && e.errorCode === 404, '', '');
+    }
   }
 
   // Apple can end a session later (its sign-in service refused it): MusicKit then quietly plays
@@ -1134,8 +1168,11 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       diag(Object.assign({ ev: mk.isAuthorized ? 'signed-in' : 'signed-out' }, mkState(mk)));
       clearTimeout(outTimer);
       if (!mk.isAuthorized) { outTimer = setTimeout(() => signedOut(mk), 3000); return; }
-      cache.clear();
+      const fresh = !!signinEl;
+      if (!fresh) cache.clear();
+      reportAccount(mk, fresh);
       if (signinEl) { signinEl.remove(); signinEl = null; nav.hidden = false; T.toast(T.t('Вы вошли в Apple Music')); }
+      if (fresh) rebuildScreens();                // Local change: maybe another account: nothing of the old one
       T.show();
       storefrontThenPlay(mk);
     });
@@ -1147,6 +1184,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     [0, 3000, 8000, 15000].forEach((ms) => setTimeout(T.paintIcons, ms));
     if (mk.isAuthorized) T.show();
     else T.signin();
+    preloadSoon();
+    reportAccount(mk, false);
     storefrontThenPlay(mk);
   };
 

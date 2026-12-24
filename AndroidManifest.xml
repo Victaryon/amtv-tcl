@@ -11,6 +11,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Local change: keep playing behind other apps (PlaybackService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
         android:label="@string/app_name"
@@ -28,12 +31,76 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
-            android:windowSoftInputMode="adjustNothing">
+            android:windowSoftInputMode="adjustNothing" />
+
+        <!-- Local change: "Who's listening?" opens first; each profile has its own process and WebView data. -->
+        <activity
+            android:name=".ProfileActivity"
+            android:exported="true"
+            android:process=":perfis"
+            android:taskAffinity="com.megarohas.amtv.perfis"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".Main2Activity"
+            android:exported="false"
+            android:process=":conta2"
+            android:taskAffinity="com.megarohas.amtv.conta2"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <activity
+            android:name=".Main3Activity"
+            android:exported="false"
+            android:process=":conta3"
+            android:taskAffinity="com.megarohas.amtv.conta3"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <activity
+            android:name=".Main4Activity"
+            android:exported="false"
+            android:process=":conta4"
+            android:taskAffinity="com.megarohas.amtv.conta4"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".PlaybackService2"
+            android:exported="false"
+            android:process=":conta2"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".PlaybackService3"
+            android:exported="false"
+            android:process=":conta3"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".PlaybackService4"
+            android:exported="false"
+            android:process=":conta4"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

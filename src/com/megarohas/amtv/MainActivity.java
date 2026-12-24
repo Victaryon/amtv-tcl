@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private String pageJs;
     private String signinJs;                                  // remote-friendly look for Apple's sign-in popup
     private boolean siOkDown;
+    private int keyboard;                                     // height of the TV keyboard while it is up
     private boolean tv;                                       // our TV interface is up (else: the site + cursor)
     private boolean okDown, okHeld;
     private boolean pageReady;
@@ -77,7 +78,8 @@ public class MainActivity extends Activity {
     private final AccessibilityManager.AccessibilityStateChangeListener a11yChanged = on -> checkScreenReader();
     private final AccessibilityManager.TouchExplorationStateChangeListener touchChanged = on -> checkScreenReader();
 
-    // Leaving the app pauses the music; the TV's screensaver (a "dream") does not count as leaving.
+    // Local change: leaving the app no longer pauses the music (PlaybackService keeps it going); the
+    // remote's pause key and the launcher's Now Playing widget reach it through the MediaSession (Media).
     private final BroadcastReceiver dreams = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
@@ -86,11 +88,25 @@ public class MainActivity extends Activity {
     };
     private final Runnable pauseIfLeft = () -> {
         if (started || dreaming) return;
-        Log.i(TAG, "left the app: pause");
-        web.evaluateJavascript("try{MusicKit.getInstance().pause()}catch(e){}", null);
+        Log.i(TAG, "left the app: music keeps playing");
     };
     private String storefrontReload;                          // the storefront the site was reopened in
     private String pendingPlay;                               // `--es play ra.…`, kept until the page takes it
+    private Media media;                                      // MediaSession + background playback
+
+    /** Local change: which profile this is, 0 to 3 (Main2Activity and its subclasses override this). */
+    int slot() {
+        return 0;
+    }
+
+    /** Local change: each profile keeps its own settings (Main2Activity overrides this). */
+    String prefsName() {
+        return "amtv";
+    }
+
+    private android.content.SharedPreferences prefs() {
+        return getSharedPreferences(prefsName(), MODE_PRIVATE);
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -107,11 +123,30 @@ public class MainActivity extends Activity {
         web = newPage();
         pages.addView(web, FILL);
         web.addJavascriptInterface(new Bridge(), "AmtvNative");
+        media = new Media(this, web);
         // Under the splash the site loads, the sign-in is restored from cookies and our interface
         // builds its first screen; it lifts when the page says ready (25 s at most, never stuck).
         root = new FrameLayout(this);
         root.addView(pages, FILL);
         setContentView(root);
+        // Local change: the TV keyboard covers the lower part of the screen, the password field included
+        // (the window itself never resizes, so the music interface stays still). Only the sign-in popups
+        // shrink to what is left above it; signin.js then keeps the field being typed in on screen. The
+        // window hears about the keyboard only while a popup is open (keyboardMode), and the pages never do:
+        // a WebView would make room for it a second time.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                int h = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                if (h != keyboard) {
+                    keyboard = h;
+                    Log.i(TAG, "keyboard " + h);
+                    for (WebView p : popups) p.setLayoutParams(popupLayout());
+                }
+                return new android.view.WindowInsets.Builder(insets)
+                        .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.NONE).build();
+            });
+        }
         showSplash(str("status_starting"));
         cursor = new Cursor(this, this::top, () -> web.evaluateJavascript("window.__amtv&&__amtv.wake(2500)", null));
         cursor.setVisibility(View.INVISIBLE);                 // until we know it's needed (site mode)
@@ -120,7 +155,7 @@ public class MainActivity extends Activity {
         // re-running the scripts would tear the interface down and build it again.
         signinJs = raw("signin");
         pageJs = "window.__amtvVersion=" + js(versionName()) + ";\nif(!window.__amtvLoaded){window.__amtvLoaded=true;\n" + raw("page") + "\n" + raw("brand") + "\n" + raw("tv_i18n") + "\n" + raw("tv_core")
-                + "\n" + raw("tv_screens") + "\n" + raw("tv_player") + "\nwindow.__tv&&__tv.boot();\n}";
+                + "\n" + raw("tv_screens") + "\n" + raw("tv_player") + "\n" + raw("media") + "\nwindow.__tv&&__tv.boot();\n}";
         web.loadUrl(home());
         playFrom(getIntent());
         IntentFilter f = new IntentFilter(Intent.ACTION_DREAMING_STARTED);
@@ -309,7 +344,7 @@ public class MainActivity extends Activity {
     }
 
     private android.content.res.Resources localized() {
-        String l = getSharedPreferences("amtv", MODE_PRIVATE).getString("lang", "");
+        String l = prefs().getString("lang", "");
         if (l.isEmpty()) return getResources();
         android.content.res.Configuration c = new android.content.res.Configuration(getResources().getConfiguration());
         c.setLocale(java.util.Locale.forLanguageTag("zh".equals(l) ? "zh-Hans" : l));   // values-b+zh+Hans
@@ -370,17 +405,9 @@ public class MainActivity extends Activity {
 
     private void hideSplash() {
         if (splash == null) return;
-        // Let the line on screen finish its second (the rest of the queue is skipped), so the last
-        // words don't blink away together with the splash.
-        long wait = splashStatus != null && splashStatus.getText().length() > 0
-                ? statusSince + 1000 - android.os.SystemClock.uptimeMillis() : 0;
-        if (statusFading) wait = Math.max(wait, 300);
-        if (wait > 0) {
-            statusQueue.clear();
-            pages.removeCallbacks(splashTimeout);
-            pages.postDelayed(this::hideSplash, wait);
-            return;
-        }
+        // Local change: the splash lifts as soon as the interface is ready. It used to stay up to a second
+        // more, just so its last line could be read.
+        if (splashStatus != null) splashStatus.animate().cancel();
         View v = splash;
         splash = null;
         splashStatus = null;
@@ -419,6 +446,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    private FrameLayout.LayoutParams popupLayout() {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -1);
+        p.bottomMargin = keyboard;
+        return p;
+    }
+
+    /** Local change: the keyboard is reported to the window only while a sign-in popup is open. */
+    private void keyboardMode() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        boolean popup = !popups.isEmpty();
+        getWindow().setSoftInputMode(popup ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        if (!popup) keyboard = 0;
+    }
+
     private WebView top() {
         return popups.isEmpty() ? web : popups.get(popups.size() - 1);
     }
@@ -427,7 +469,7 @@ public class MainActivity extends Activity {
     // whatever the account), and MusicKit then refuses to play an account from another country
     // (CONTENT_EQUIVALENT). The page reports the account's storefront once signed in; it is kept here.
     private String home() {
-        String sf = getSharedPreferences("amtv", MODE_PRIVATE).getString("storefront", "");
+        String sf = prefs().getString("storefront", "");
         return STOREFRONT.matcher(sf).matches() ? "https://music.apple.com/" + sf + "/search" : HOME;
     }
 
@@ -536,7 +578,7 @@ public class MainActivity extends Activity {
                 // Apple's sign-in popup: arrows and OK instead of the pointer.
                 if (signinPage(url) && !signinJs.isEmpty()) {
                     // The hint speaks the language picked in Settings ("" = the system's).
-                    String lang = getSharedPreferences("amtv", MODE_PRIVATE).getString("lang", "");
+                    String lang = prefs().getString("lang", "");
                     v.evaluateJavascript("window.__amtvLang=" + js(lang) + ";\n" + signinJs, null);
                     cursor.setVisibility(View.INVISIBLE);
                 }
@@ -572,6 +614,7 @@ public class MainActivity extends Activity {
                 pageReady = false;
                 for (WebView p : popups) { pages.removeView(p); p.destroy(); }
                 popups.clear();
+                keyboardMode();
                 pages.removeView(web);
                 web.destroy();
                 web = newPage();
@@ -602,7 +645,8 @@ public class MainActivity extends Activity {
         public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message result) {
             WebView p = newPage();
             popups.add(p);
-            pages.addView(p, FILL);
+            pages.addView(p, popupLayout());
+            keyboardMode();
             ((WebView.WebViewTransport) result.obj).setWebView(p);
             result.sendToTarget();
             Log.i(TAG, "popup opened");
@@ -676,7 +720,7 @@ public class MainActivity extends Activity {
         /** The interface language picked in Settings ("" = follow the system), for the splash lines. */
         @JavascriptInterface
         public void lang(String l) {
-            if (l != null && l.matches("|[a-z]{2}")) getSharedPreferences("amtv", MODE_PRIVATE).edit().putString("lang", l).apply();
+            if (l != null && l.matches("|[a-z]{2}")) prefs().edit().putString("lang", l).apply();
         }
 
         /**
@@ -686,7 +730,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void storefront(String account, String page) {
             if (account == null || !STOREFRONT.matcher(account).matches()) return;
-            getSharedPreferences("amtv", MODE_PRIVATE).edit().putString("storefront", account).apply();
+            prefs().edit().putString("storefront", account).apply();
             if (account.equals(page)) return;
             runOnUiThread(() -> {
                 if (account.equals(storefrontReload)) return;     // reopened there already: don't loop
@@ -706,6 +750,45 @@ public class MainActivity extends Activity {
                 pageReady = false;
                 web.reload();
             });
+        }
+
+        /** What plays, for the MediaSession (media.js). Strings are cut short; nothing here goes to the network but the cover. */
+        @JavascriptInterface
+        public void media(String title, String artist, String album, String art, long durationMs, long positionMs, int state) {
+            if (media != null) media.update(cut(title), cut(artist), cut(album), art == null ? "" : art, durationMs, positionMs, state);
+        }
+
+        private String cut(String v) {
+            return v == null ? "" : v.length() > 200 ? v.substring(0, 200) : v;
+        }
+
+        /** Local change: back to "Who's listening?" to switch Apple accounts. */
+        @JavascriptInterface
+        public void switchAccount() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, ProfileActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        }
+
+        /** Local change: the open profile's name, for the interface. */
+        @JavascriptInterface
+        public String profileName() {
+            return Account.name(MainActivity.this, slot());
+        }
+
+        /**
+         * Local change: signed in, for "Who's listening?". known: Apple answered with the profile's name and
+         * photo ("" = none); otherwise what was there stays.
+         */
+        @JavascriptInterface
+        public void account(boolean known, String name, String art) {
+            Account.update(getApplicationContext(), slot(), known, cut(name).trim(),
+                    art == null || art.length() > 2000 ? "" : art);
+        }
+
+        /** Local change: signed out, or signed in again (maybe as someone else): forget the old name and photo. */
+        @JavascriptInterface
+        public void accountGone() {
+            Account.clear(getApplicationContext(), slot());
         }
 
         @JavascriptInterface
@@ -808,6 +891,7 @@ public class MainActivity extends Activity {
         if (!popups.remove(p)) return;
         pages.removeView(p);
         p.destroy();
+        keyboardMode();
         if (!tv && popups.isEmpty()) cursor.setVisibility(View.VISIBLE);
         Log.i(TAG, "popup closed");
         if (popups.isEmpty()) keepSession();
@@ -928,6 +1012,7 @@ public class MainActivity extends Activity {
         am.removeTouchExplorationStateChangeListener(touchChanged);
         if (cursor.isAttachedToWindow()) getWindowManager().removeViewImmediate(cursor);
         for (WebView p : popups) p.destroy();
+        if (media != null) media.release();
         web.destroy();
         super.onDestroy();
     }

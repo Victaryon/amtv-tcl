@@ -7,4 +7,12 @@
     <string name="status_play">Iniciando a música…</string>
     <string name="error_open">Não foi possível abrir %1$s</string>
     <string name="error_retry">Pressione OK para tentar novamente</string>
+    <string name="profile_title">Quem está ouvindo?</string>
+    <string name="profile_hint">Segure OK para renomear</string>
+    <string name="profile_rename">Nome do perfil</string>
+    <string name="profile_1">Perfil 1</string>
+    <string name="profile_2">Perfil 2</string>
+    <string name="profile_3">Perfil 3</string>
+    <string name="profile_4">Perfil 4</string>
+    <string name="profile_add">Entrar em outra conta</string>
 </resources>

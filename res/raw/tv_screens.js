@@ -165,18 +165,28 @@
     });
   };
 
+  const BROWSE = ['/v1/editorial/{sf}/groupings', { name: 'music', platform: 'web', include: 'tabs',
+    extend: 'editorialArtwork', 'art[url]': 'f', 'limit[contents]': 12 }];
+  const RADIO = ['/v1/editorial/{sf}/groupings/168577', { platform: 'web', include: 'tabs',
+    extend: 'editorialArtwork', 'limit[contents]': 12 }];
+
+  // Local change: what the other tabs open with, one request at a time (the same calls: served from the cache).
+  T.preload = async function () {
+    for (const a of [[...BROWSE, 0, true], [...RADIO, 0, true], [LIB[0][2], LIB[0][3]], [LIB[1][2], LIB[1][3]]]) {
+      try { await T.api(...a); } catch (e) { console.log('amtv preload', e); }
+    }
+  };
+
   S.browse = function (s) {
     load(s, async () => {
-      const g = (await T.api('/v1/editorial/{sf}/groupings', { name: 'music', platform: 'web', include: 'tabs',
-        extend: 'editorialArtwork', 'art[url]': 'f', 'limit[contents]': 12 }, 0, true)).data[0];
+      const g = (await T.api(...BROWSE, 0, true)).data[0];
       return editorial(rel(rel(g, 'tabs')[0], 'children'));
     });
   };
 
   S.radio = function (s) {
     load(s, async () => {
-      const g = (await T.api('/v1/editorial/{sf}/groupings/168577', { platform: 'web', include: 'tabs',
-        extend: 'editorialArtwork', 'limit[contents]': 12 }, 0, true)).data[0];
+      const g = (await T.api(...RADIO, 0, true)).data[0];
       const kids = rel(rel(g, 'tabs')[0], 'children').filter((k) => !/watch interviews/i.test(attrs(k).name || ''));
       return editorial(kids);
     });
@@ -228,7 +238,7 @@
       const [, , path, params] = LIB.find((l) => l[0] === id);
       body.replaceChildren(h('div', 'skel', [1, 2, 3, 4, 5].map(() => h('div'))));
       T.busy(true, chip);
-      T.api(path, params, 60e3).finally(() => T.busy(false, chip)).then(async (r) => {
+      T.api(path, params).finally(() => T.busy(false, chip)).then(async (r) => {
         if (section !== id) return;
         let items = (r.data || []).filter(notVideo);
         if (id === 'artists') items = await withArtistArt(items);
@@ -382,6 +392,9 @@
     const mk = T.mk();
     const item = (label, sub, run) => h('div', { class: 'item f row', onok: run }, h('div', 'tx', h('div', 'a', label), sub ? h('div', 'b', sub) : null));
     s.page.append(h('h1', null, T.t('Настройки')), h('div', 'list set',
+      // Local change: back to "Who's listening?" (each Apple account in its own profile).
+      window.AmtvNative && AmtvNative.switchAccount ? item(T.t('Сменить аккаунт'),
+        T.t('Сейчас: ') + AmtvNative.profileName(), () => AmtvNative.switchAccount()) : null,
       item(T.t('Режим сайта'), T.t('Сайт Apple Music с курсором. «Назад» вернёт сюда.'), () => T.site()),
       // Every language under its own name: the item can be found from any of them, and each is one step away.
       item(T.t('Язык'), T.LANGS.map((l) => l[1]).join(' · '), () => T.menu(T.t('Язык'), T.LANGS.map(([id, name]) => (
@@ -389,7 +402,10 @@
       item(T.t('Обновить данные'), T.t('Сбросить кэш подборок и медиатеки'), () => { T.forget(''); T.toast(T.t('Кэш сброшен')); }),
       item(T.t('Выйти из Apple ID'), null, () => T.menu(T.t('Выйти из Apple ID?'), [
         { label: T.t('Отмена'), run: () => {} },
-        { label: T.t('Выйти'), run: () => mk.unauthorize().then(() => location.reload()) }]))),
+        { label: T.t('Выйти'), run: () => mk.unauthorize().then(() => {
+          if (window.AmtvNative && AmtvNative.accountGone) AmtvNative.accountGone();   // Local change: its card goes too
+          location.reload();
+        }) }]))),
       h('div', { class: 'msg', style: 'margin-top:30px;font-size:13px' },
         T.t('Регион: ') + T.sf().toUpperCase() + T.t(' · Apple Music в браузере, интерфейс для пульта.')));
     T.ready(s);
@@ -429,6 +445,49 @@
       h('div', { class: 'btn f', onok: () => T.itemMenu(x) }, T.icon('more')));
   }
 
+  // Local change: the action buttons plus a sort button (original order, by title, by artist) over the track
+  // list. Sorted, a row plays the list as shown (playSongs); in the original order, as before (playOrig).
+  // more: tracks still on their way, a promise; its add(list) calls put them at the end. Sorting waits for it.
+  function sortable(s, x, tracks, rowOf, playOrig, more) {
+    const labels = [T.t('По порядку'), T.t('По названию'), T.t('По исполнителю')];
+    const key = [null, (t) => attrs(t).name || '', (t) => (attrs(t).artistName || '') + ' - ' + (attrs(t).name || '')];
+    let mode = 0;
+    const list = h('div', 'list');
+    const render = () => {
+      const k = key[mode];
+      const arr = k ? tracks.slice().sort((a, b) => k(a).localeCompare(k(b), undefined, { sensitivity: 'base', numeric: true })) : tracks;
+      list.replaceChildren(...arr.map((t, i) => rowOf(t, i, k ? (_, j) => T.playSongs(arr, j) : playOrig)));
+      markNow(s);
+    };
+    const label = h('span', null, labels[0]);
+    let waiting = false;
+    const sort = () => { mode = (mode + 1) % 3; label.textContent = labels[mode]; render(); };
+    const bSort = h('div', { class: 'btn f', onok: async () => {
+      if (waiting) return;
+      if (more) {
+        waiting = true;
+        T.busy(true, bSort);
+        await more;
+        T.busy(false, bSort);
+        waiting = false;
+        if (!s.el.isConnected) return;
+      }
+      sort();
+      if (T.cur() === bSort || !T.cur() || !T.cur().isConnected) T.focus(bSort);
+    } }, label);
+    const acts = actions(x);
+    acts.append(bSort);
+    render();
+    const nodes = [acts, list];
+    nodes.add = (fresh) => {                                  // only ever in the original order: sorting waits
+      const at = tracks.length;
+      tracks.push(...fresh);
+      list.append(...fresh.map((t, i) => rowOf(t, at + i, playOrig)));
+    };
+    nodes.marked = () => markNow(s);
+    return nodes;
+  }
+
   // Album: catalog id (numeric) or library (l.…, resolved to the catalog when it has one).
   S.album = function (s, p) {
     let x = p.item;
@@ -438,7 +497,8 @@
         const lib = (await T.api('/v1/me/library/albums/' + x.id, { include: 'catalog,tracks' })).data[0];
         const c = rel(lib, 'catalog')[0];
         if (c) x = c;
-        else return [actions(lib), h('div', 'list', rel(lib, 'tracks').map((t, i) => songRow(t, i, (_, j) => T.play(lib, { startWith: j }), { num: true, sub: false, row: true })))];
+        else return sortable(s, lib, rel(lib, 'tracks'), (t, i, play) => songRow(t, i, play, { num: true, sub: false, row: true }),
+          (_, j) => T.play(lib, { startWith: j }));
       }
       const [al, tr] = await Promise.all([
         T.api('/v1/catalog/{sf}/albums/' + x.id, { include: 'artists' }),
@@ -457,9 +517,9 @@
       // Popular dots: top quarter of this album by Apple's popularity, at most 5, above the median.
       const pops = tracks.map((t) => attrs(t).popularity).filter((v) => v != null).sort((m, n) => n - m);
       const cut = pops.length >= 4 ? Math.max(pops[Math.min(4, Math.floor(pops.length / 4))], pops[Math.floor(pops.length / 2)] + 1e-9) : Infinity;
-      const list = tracks.map((t, i) => songRow(t, i, (_, j) => T.play(album, { startWith: j }),
-        { num: true, sub: attrs(t).artistName !== a.artistName, row: true, pop: attrs(t).popularity >= cut }));
-      const out = [actions(album), h('div', 'list', list)];
+      const out = sortable(s, album, tracks, (t, i, play) => songRow(t, i, play,
+        { num: true, sub: attrs(t).artistName !== a.artistName, row: true, pop: attrs(t).popularity >= cut }),
+        (_, j) => T.play(album, { startWith: j }));
       if (artist) out.push(h('div', { class: 'btns row', style: 'margin-top:14px' },
         h('div', { class: 'btn f', onok: () => T.open('artist', { item: artist }) }, T.t('Об артисте: ') + a.artistName)));
       markNow(s);
@@ -473,20 +533,36 @@
     load(s, async () => {
       const lib = /^p\./.test(x.id);
       const base = lib ? '/v1/me/library/playlists/' + x.id : '/v1/catalog/{sf}/playlists/' + x.id;
-      const pl = (await T.api(base, {})).data[0];
-      let tracks = [], next = base + '/tracks', guard = 0;
-      while (next && guard++ < 5) {
-        const r = await T.api(next, next.includes('offset') ? {} : { limit: 100, include: lib ? 'catalog' : undefined });
-        tracks = tracks.concat(r.data || []);
-        next = r.next;
-      }
-      tracks = tracks.filter(notVideo);
-      const a = attrs(pl);
-      side.querySelector('.meta').textContent = tracks.length + T.t(' песен');
+      // Local change: the playlist and its first 100 tracks together, then the page shows; the rest (up to
+      // 500 in all, as before) joins the end of the list as it arrives.
+      const [plr, firstPage] = await Promise.all([T.api(base, {}),
+        T.api(base + '/tracks', { limit: 100, include: lib ? 'catalog' : undefined })]);
+      const pl = plr.data[0], a = attrs(pl);
+      const tracks = (firstPage.data || []).filter(notVideo);
+      const count = () => { side.querySelector('.meta').textContent = tracks.length + T.t(' песен'); };
       if (T.notes(a)) side.querySelector('.nt').textContent = T.plain(T.notes(a));
-      const list = tracks.map((t, i) => songRow(t, i, (_, j) => T.play(pl, { startWith: j }), { art: true, row: true, album: true }));
-      markNow(s);
-      return [actions(pl), h('div', 'list', list)];
+      let nodes = null;
+      const rest = async () => {
+        await new Promise((r) => setTimeout(r, 300));          // the page itself first
+        let next = firstPage.next, guard = 1;
+        try {
+          while (next && guard++ < 5 && s.el.isConnected) {
+            const r = await T.api(next, {});
+            nodes.add((r.data || []).filter(notVideo));
+            next = r.next;
+          }
+        } catch (e) {
+          console.log('amtv playlist rest', e);
+          T.toast(T.t('Не удалось загрузить. ') + T.plain(e && (e.errorCode || e.message) || ''));
+        }
+        count();
+        nodes.marked();
+      };
+      const more = firstPage.next ? rest() : null;
+      nodes = sortable(s, pl, tracks, (t, i, play) => songRow(t, i, play, { art: true, row: true, album: true }),
+        (_, j) => T.play(pl, { startWith: j }), more);
+      if (!more) count();
+      return nodes;
     });
   };
 

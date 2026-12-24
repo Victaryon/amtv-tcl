@@ -6,6 +6,11 @@
 window.__amtvI18n = {
 LANGS: [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['pt', 'Português'], ['ru', 'Русский'], ['hi', 'हिन्दी'], ['ja', '日本語'], ['zh', '简体中文']],
 en: {
+"OK: перемотка": "OK: seek",
+"← → перемотка · OK готово": "← → seek · OK done",
+"По порядку": "Original order",
+"По названию": "By title",
+"По исполнителю": "By artist",
 "Сейчас играет": "Now Playing",
 "Главная": "Home",
 "Обзор": "Browse",
@@ -70,6 +75,8 @@ en: {
 "Обновить данные": "Refresh data",
 "Сбросить кэш подборок и медиатеки": "Clear the cached shelves and library",
 "Кэш сброшен": "Cache cleared",
+"Сменить аккаунт": "Switch account",
+"Сейчас: ": "Now: ",
 "Выйти из Apple ID": "Sign out of Apple ID",
 "Выйти из Apple ID?": "Sign out of your Apple ID?",
 "Отмена": "Cancel",
@@ -362,6 +369,11 @@ fr: {
 "Язык": "Langue"
 },
 pt: {
+"OK: перемотка": "OK: avançar/voltar",
+"← → перемотка · OK готово": "← → avançar/voltar · OK pronto",
+"По порядку": "Ordem original",
+"По названию": "Por título",
+"По исполнителю": "Por artista",
 "Сейчас играет": "Reproduzindo",
 "Главная": "Início",
 "Обзор": "Explorar",
@@ -426,6 +438,8 @@ pt: {
 "Обновить данные": "Atualizar dados",
 "Сбросить кэш подборок и медиатеки": "Limpar o cache das seções e da biblioteca",
 "Кэш сброшен": "Cache limpo",
+"Сменить аккаунт": "Trocar conta",
+"Сейчас: ": "Agora: ",
 "Выйти из Apple ID": "Finalizar sessão do ID Apple",
 "Выйти из Apple ID?": "Finalizar a sessão do seu ID Apple?",
 "Отмена": "Cancelar",

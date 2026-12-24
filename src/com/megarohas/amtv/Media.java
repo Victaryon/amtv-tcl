@@ -1,0 +1,163 @@
+package com.megarohas.amtv;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.webkit.WebView;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * The Android side of what plays: a MediaSession, so the system (a launcher's Now Playing widget, the remote's
+ * media keys) sees the track and can pause or skip it, and PlaybackService, so the app keeps playing behind
+ * other apps. The page reports the track (media.js → Bridge.media); the session's buttons go back to the page
+ * as the same commands the voice remote uses (__tv.command).
+ */
+final class Media {
+    private static final String TAG = MainActivity.TAG;
+    /** Paused this long in the background: the service ends, and Android may close the app. */
+    private static final long IDLE_MS = 10 * 60_000;
+
+    private final Activity activity;
+    private final WebView web;
+    private final MediaSession session;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private String artUrl = "";
+    private String key = "";
+    private boolean serviceOn;
+    private final Runnable idleStop = this::stopService;
+
+    Media(Activity activity, WebView web) {
+        this.activity = activity;
+        this.web = web;
+        session = new MediaSession(activity, "amtv");
+        session.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { command("play"); }
+            @Override public void onPause() { command("pause"); }
+            @Override public void onStop() { command("pause"); }
+            @Override public void onSkipToNext() { command("next"); }
+            @Override public void onSkipToPrevious() { command("prev"); }
+        });
+        Intent open = new Intent(activity, activity.getClass()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        session.setSessionActivity(android.app.PendingIntent.getActivity(activity, 0, open,
+                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT));
+        PlaybackService.token = session.getSessionToken();
+        PlaybackService.activity = activity.getClass();
+    }
+
+    private void command(String c) {
+        main.post(() -> web.evaluateJavascript("window.__tv&&__tv.command('" + c + "')", null));
+    }
+
+    /** From the page: the track and MusicKit's playbackState (2 playing, 3 paused, 1/6/8/9 loading or waiting). */
+    void update(String title, String artist, String album, String art, long durationMs, long positionMs, int mkState) {
+        int state;
+        switch (mkState) {
+            case 2: state = PlaybackState.STATE_PLAYING; break;
+            case 1: case 6: case 8: case 9: state = PlaybackState.STATE_BUFFERING; break;
+            case 3: state = PlaybackState.STATE_PAUSED; break;
+            default: state = PlaybackState.STATE_STOPPED;
+        }
+        boolean going = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING;
+        main.post(() -> {
+            String k = title + "\n" + artist + "\n" + album + "\n" + durationMs;
+            if (!k.equals(key)) {
+                key = k;
+                session.setMetadata(metadata(title, artist, album, durationMs, null));
+                fetchArt(art, k, title, artist, album, durationMs);
+            }
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                            | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                    .setState(state, Math.max(0, positionMs), state == PlaybackState.STATE_PLAYING ? 1f : 0f,
+                            SystemClock.elapsedRealtime())
+                    .build());
+            if (going || state == PlaybackState.STATE_PAUSED) session.setActive(true);
+            if (going) {
+                main.removeCallbacks(idleStop);
+                startService();
+            } else {
+                main.removeCallbacks(idleStop);
+                main.postDelayed(idleStop, state == PlaybackState.STATE_PAUSED ? IDLE_MS : 0);
+            }
+        });
+    }
+
+    private static MediaMetadata metadata(String title, String artist, String album, long durationMs, Bitmap art) {
+        MediaMetadata.Builder b = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist);
+        if (durationMs > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+        if (art != null) b.putBitmap(MediaMetadata.METADATA_KEY_ART, art).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
+        return b.build();
+    }
+
+    /** The cover, only from Apple's image servers (https, *.mzstatic.com), at most 2 MB, never on the UI thread. */
+    private void fetchArt(String url, String k, String title, String artist, String album, long durationMs) {
+        Uri u = url == null || url.isEmpty() ? null : Uri.parse(url);
+        if (u == null || !"https".equals(u.getScheme()) || u.getHost() == null || !u.getHost().endsWith(".mzstatic.com")) return;
+        if (url.equals(artUrl)) return;
+        artUrl = url;
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                if (c.getResponseCode() != 200 || c.getContentLength() > 2_000_000) return;
+                Bitmap bmp;
+                try (InputStream in = c.getInputStream()) { bmp = BitmapFactory.decodeStream(in); }
+                if (bmp == null) return;
+                main.post(() -> { if (k.equals(key)) session.setMetadata(metadata(title, artist, album, durationMs, bmp)); });
+            } catch (Exception e) {
+                Log.w(TAG, "cover: " + e.getMessage());
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }, "amtv-cover").start();
+    }
+
+    private void startService() {
+        if (serviceOn) return;
+        try {
+            activity.startForegroundService(new Intent(activity, service()));
+            serviceOn = true;
+        } catch (RuntimeException e) {          // a start from the background can be refused: try at the next play
+            Log.w(TAG, "playback service: " + e.getMessage());
+        }
+    }
+
+    private void stopService() {
+        if (!serviceOn) return;
+        serviceOn = false;
+        activity.stopService(new Intent(activity, service()));
+    }
+
+    /** Each profile's process has its own service (the manifest puts PlaybackService2 in ":conta2", and so on). */
+    private Class<?> service() {
+        return ProfileActivity.SERVICE[((MainActivity) activity).slot()];
+    }
+
+    void release() {
+        main.removeCallbacks(idleStop);
+        stopService();
+        session.setActive(false);
+        session.release();
+        PlaybackService.token = null;
+    }
+}

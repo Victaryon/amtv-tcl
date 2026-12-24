@@ -26,7 +26,9 @@
   })();
 
   const CSS = `
-    .amtv-focus { outline: 4px solid #fa233b !important; outline-offset: 4px !important; border-radius: 12px !important; }
+    input:not([type=hidden]), button, a[href], [role=button] { transition: box-shadow .2s ease, transform .2s ease, background-color .2s ease !important; }
+    .amtv-focus { outline: none !important; border-radius: 12px !important; transform: scale(1.03);
+      box-shadow: 0 0 0 3px #fff, 0 0 0 7px rgba(250,35,59,.45), 0 8px 24px rgba(0,0,0,.18) !important; }
     input:not([type=hidden]) { font-size: 22px !important; min-height: 56px !important; }
     button, a[href] { font-size: 18px !important; }
   `;
@@ -67,12 +69,30 @@
   function mark(el) {
     if (cur && cur !== el) cur.classList.remove('amtv-focus');
     cur = el;
-    if (el) { el.classList.add('amtv-focus'); el.scrollIntoView({ block: 'nearest' }); }
+    if (el) { el.classList.add('amtv-focus'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   }
 
   // A field that has just appeared (the password after "Continue", the code boxes, …) takes the
   // focus ring, so the next step is one OK away. Nothing about its contents is looked at.
   const seen = new WeakSet();
+  // Local change: with the TV keyboard up (the app shrinks this page to the space above it), keep the field
+  // being typed in in the middle of what is left, and the remote hint out of the way. Only which field has
+  // the focus is looked at, never its contents.
+  let room = 0, typingIn = null;
+  function reveal() {
+    const b = document.getElementById('amtv-signin-hint');
+    const small = innerHeight < 400;
+    if (b) b.style.display = small ? 'none' : '';
+    const d = widget() || document, el = d.activeElement;
+    if (!small || !el || el.tagName !== 'INPUT') { room = innerHeight; typingIn = null; return; }
+    if (el === typingIn && innerHeight === room) return;
+    room = innerHeight;
+    typingIn = el;
+    if (el !== cur) mark(el);
+    el.scrollIntoView({ block: 'center', behavior: 'auto' });
+  }
+  addEventListener('resize', () => setTimeout(reveal, 50));
+
   function keep() {
     styled(document);
     styled(widget());
@@ -86,6 +106,7 @@
       mark(list.find((e) => e.tagName === 'INPUT')
         || list.find((e) => e.tagName === 'BUTTON' || e.getAttribute('role') === 'button') || list[0]);
     }
+    reveal();
   }
 
   S.key = function (k) {
