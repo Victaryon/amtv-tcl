@@ -26,8 +26,14 @@ import java.net.URL;
  */
 final class Media {
     private static final String TAG = MainActivity.TAG;
-    /** Paused this long in the background: the service ends, and Android may close the app. */
-    private static final long IDLE_MS = 10 * 60_000;
+    /**
+     * Paused (or at the queue's end) this long behind other apps: the app closes, and its session with it. Until then
+     * the service stays. Without it Android freezes the app, and a frozen app never plays again: its player then says
+     * it plays while the sound stands still, whatever is asked of it, until the app is started over.
+     */
+    private static final long IDLE_MS = 2 * 60 * 60_000L;
+    /** On screen at that time: looked at again after this. */
+    private static final long LOOK_AGAIN_MS = 10 * 60_000L;
 
     private final Activity activity;
     private final WebView web;
@@ -38,7 +44,7 @@ final class Media {
     private String key = "";
     private java.util.function.Function<Bitmap, MediaMetadata> describe;
     private boolean serviceOn, released;
-    private final Runnable idleStop = this::stopService;
+    private final Runnable idleStop = this::idle;
 
     Media(Activity activity, WebView web) {
         this.activity = activity;
@@ -98,7 +104,7 @@ final class Media {
                 startService();
             } else {
                 main.removeCallbacks(idleStop);
-                main.postDelayed(idleStop, state == PlaybackState.STATE_PAUSED ? IDLE_MS : 0);
+                if (serviceOn) main.postDelayed(idleStop, IDLE_MS);
             }
         });
     }
@@ -155,6 +161,20 @@ final class Media {
         } catch (RuntimeException e) {          // a start from the background can be refused: try at the next play
             Log.w(TAG, "playback service: " + e.getMessage());
         }
+    }
+
+    /** Nothing has played for long: closes the app, unless it's on screen. It starts afresh the next time it's opened. */
+    private void idle() {
+        if (released || !serviceOn) return;
+        if (((MainActivity) activity).onScreen()) {
+            main.postDelayed(idleStop, LOOK_AGAIN_MS);
+            return;
+        }
+        Log.i(TAG, "idle: closing");
+        android.webkit.CookieManager.getInstance().flush();
+        release();
+        activity.finishAndRemoveTask();
+        android.os.Process.killProcess(android.os.Process.myPid());   // only this profile's process
     }
 
     private void stopService() {

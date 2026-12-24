@@ -6,6 +6,8 @@
 window.__amtvI18n = {
 LANGS: [['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['pt', 'Português'], ['ru', 'Русский'], ['hi', 'हिन्दी'], ['ja', '日本語'], ['zh', '简体中文']],
 en: {
+"%s мин": "%s min",
+"%s ч %s мин": "%s h %s min",
 "Ваши плейлисты": "Your Playlists",
 "Список": "List",
 "Карточки": "Cards",
@@ -401,6 +403,8 @@ fr: {
 "Язык": "Langue"
 },
 pt: {
+"%s мин": "%s min",
+"%s ч %s мин": "%s h %s min",
 "Ваши плейлисты": "Suas playlists",
 "Список": "Lista",
 "Карточки": "Cards",

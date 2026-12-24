@@ -236,12 +236,13 @@ public final class ProfileActivity extends Activity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
-    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    /** Local change: in units of a 960x540 screen (MainActivity.unit), so it fits any TV. */
+    private int dp(float v) { return Math.round(v * MainActivity.unit(this)); }
 
     private TextView text(String value, int size, int color) {
         TextView t = new TextView(this);
         t.setText(value);
-        t.setTextSize(size);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * MainActivity.unit(this) * MainActivity.textScale(this));
         t.setTextColor(color);
         return t;
     }

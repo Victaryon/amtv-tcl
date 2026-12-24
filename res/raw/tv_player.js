@@ -14,7 +14,7 @@
 
   T.css(`
 .np .veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.18) 45%, rgba(0,0,0,.35)); }
-.np .page { position: absolute; inset: 0; padding: 0; transition: none; }
+.np .page { position: absolute; inset: 0; margin: 0 auto; max-width: 1180px; padding: 0; transition: none; }
 .np .left { position: absolute; left: 64px; top: 0; bottom: 0; width: 320px; display: flex; flex-direction: column; justify-content: center;
   align-items: center; transition: transform .6s ease; }
 .np.idle .left { transform: translateY(var(--dy, 50px)) scale(1.04); }
@@ -30,7 +30,7 @@
 .np .marq { text-overflow: clip; text-align: left; }
 .np .marq > span { display: inline-block; will-change: transform; transition: opacity .35s; }
 .np .swap { opacity: 0; }
-.np .ti { margin-top: 6px; padding: 10px 14px 12px; font-size: 21px; font-weight: 700; text-align: center; max-width: 348px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.np .ti { margin-top: 6px; padding: 10px 14px 12px; font-size: 22px; font-weight: 700; text-align: center; max-width: 348px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
 .np .ar { margin-top: 3px; font-size: 15px; color: #ff5a6e; text-align: center; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 6px; }
 .np .ar.focus { background: rgba(255,255,255,.12); }
 .np .chrome { width: 336px; margin-top: 12px; padding: var(--pad); border-radius: var(--r); transition: opacity .25s; }
@@ -52,14 +52,16 @@
 .np .bar { height: 4px; border-radius: 3px; background: rgba(255,255,255,.27); overflow: hidden; transition: height .15s; }
 .np .pr.focus .bar { height: 7px; }
 .np .fill { height: 100%; background: #fa233b; transform-origin: 0 50%; transform: scaleX(0); }
-.np .tm { display: flex; justify-content: space-between; font-size: 11px; color: #aaa; margin-top: 5px; font-variant-numeric: tabular-nums; }
-.np .live { background: #fa233b; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; padding: 3px 10px; border-radius: 10px; margin-bottom: 12px; }
+.np .tm { display: flex; justify-content: space-between; font-size: 12.5px; color: rgba(255,255,255,.8); margin-top: 5px; font-variant-numeric: tabular-nums; }
+.np .live { background: #fa233b; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; padding: 3px 10px; border-radius: 10px; margin-bottom: 12px; }
 
 .np.nolyr .left { left: calc(50% - 160px); }
 .np.nolyr .cover { width: 290px; height: 290px; }
-.np .right { position: absolute; left: 430px; right: 40px; top: 0; bottom: 0; overflow: hidden; }
+/* Local change: big lyrics, the line being sung at the middle, so only a few lines show; they fade out at both ends. */
+.np .right { position: absolute; left: 436px; right: 40px; top: 0; bottom: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent 3%, #000 20%, #000 80%, transparent 97%); mask-image: linear-gradient(transparent 3%, #000 20%, #000 80%, transparent 97%); }
 .np .lyr { position: absolute; left: 0; right: 0; top: 0; transition: transform .45s ease-out; will-change: transform; }
-.np .ln { font-size: calc(25px * var(--ls, 1)); font-weight: 700; line-height: 1.25; letter-spacing: -.3px; margin: 0 0 16px; color: #8e8e93;
+.np .ln { font-size: calc(36px * var(--ls, 1)); font-weight: 700; line-height: 1.2; letter-spacing: -.3px; margin: 0 0 26px; color: #8e8e93;
   opacity: .28; transform: scale(.78); transform-origin: 0 50%; transition: opacity .25s, transform .3s, color .25s; }
 .np .ln.past { color: #ccc; opacity: .18; }
 .np .ln.act { opacity: 1; transform: none; color: #76767c; }
@@ -69,15 +71,15 @@
 .np .ln.act .w.sung { color: #fff; }
 .np .ln.act .w.cur { color: transparent; -webkit-background-clip: text; background-clip: text;
   background-image: linear-gradient(90deg, #fff 45%, #76767c 55%); background-size: 220% 100%; background-position: 100% 0; }
-.np .ln .bgv { display: block; font-size: calc(17px * var(--ls, 1)); font-weight: 600; color: #6e6e73; margin-top: 2px; }
+.np .ln .bgv { display: block; font-size: calc(24px * var(--ls, 1)); font-weight: 600; color: #6e6e73; margin-top: 4px; }
 .np .ln.act .bgv { color: #d0d0d4; }
-.np .qv { position: absolute; left: 430px; right: 24px; top: 44px; bottom: 20px; transition: opacity .6s;
+.np .qv { position: absolute; left: 430px; right: 40px; top: 44px; bottom: 20px; transition: opacity .6s;
   -webkit-mask-image: linear-gradient(#000 92%, transparent); mask-image: linear-gradient(#000 92%, transparent); }
 .np .qv .page { position: relative; inset: auto; padding: 6px 0 60px; transition: transform .25s ease-out; }
 .np .qv h2 { margin: 0 12px 10px; font-size: 19px; }
 .np .qv .chips { padding: 0 12px 8px; gap: 8px; }
 .np .qv .chips .gap { width: 10px; }
-.np .qv .chip { padding: 6px 13px; font-size: 12.5px; }
+.np .qv .chip { padding: 8px 14px; font-size: 13.5px; }
 .np .qv .grid { padding: 8px 12px 4px; gap: 12px; }
 .np.idle .qv { opacity: .72; }
 .np .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #777; font-size: 18px; }
@@ -293,6 +295,15 @@
     };
     // A click while the controls are hidden only brings them back.
     s.poke = () => { const was = idle(); wake(); return was; };
+    // Another size: the queue's cards, the captions and the line being sung find their places again.
+    s.onfit = () => {
+      qSeen = '';
+      if (!qv.hidden) queue();
+      marquee(ti);
+      marquee(ar);
+      if (lines) scrollTo(Math.max(0, active), false);
+      if (idle()) center();
+    };
     s.marquee = marquee;                                       // (for tools/cdp.mjs experiments)
     s.onshow = () => {
       clockTick();
@@ -433,8 +444,11 @@
       const order = T.choice('order', [['queue', T.t('Очередь')], ['az', T.t('А–Я')]], redo);
       order.append(h('i', 'gap'), ...T.choice('queue', [['list', T.t('Список')], ['cards', T.t('Карточки')]], redo).children);
       const box = h('div', cards ? '' : 'list');
-      const art = (it, px) => T.img(T.art((it.attributes && it.attributes.artwork) || (it.artworkURL ? { url: it.artworkURL } : null), px), cards ? '' : 'th');
-      const n = cards ? 4 : 1, size = cards ? 4 : 14;
+      const { n: across, w: wide } = T.cols(108, 12, qv.clientWidth / T.u - 24);
+      const length = (it) => it.playbackDuration || (it.attributes && it.attributes.durationInMillis) || 0;
+      const album = (it) => it.albumName || (it.attributes && it.attributes.albumName) || '';
+      const art = (it, size) => T.img(T.art((it.attributes && it.attributes.artwork) || (it.artworkURL ? { url: it.artworkURL } : null), T.px(size)), cards ? '' : 'th');
+      const n = cards ? across : 1, size = cards ? 4 : 14;
       const rows = [];
       for (let i = 0; i < next.length; i += n) rows.push(next.slice(i, i + n));
       let built = 0;
@@ -445,10 +459,11 @@
           const near = () => { if (from + i >= built - 5 && built < rows.length) more(); };
           const els = row.map((e) => {
             const el = cards
-              ? h('div', { class: 'card f', style: '--w:108px', onok: () => jumpTo(e), onfocus: near },
-                h('div', 'art', art(e.it, 216)), h('div', 't1', qName(e.it)), h('div', 't2', qArtist(e.it)))
+              ? h('div', { class: 'card f', style: '--w:' + wide + 'px', onok: () => jumpTo(e), onfocus: near },
+                h('div', 'art', art(e.it, wide)), h('div', 't1', qName(e.it)), h('div', 't2', qArtist(e.it)))
               : h('div', { class: 'item f row', onok: () => jumpTo(e), onfocus: near },
-                art(e.it, 96), h('div', 'tx', h('div', 'a', qName(e.it)), h('div', 'b', qArtist(e.it))));
+                art(e.it, 44), h('div', 'tx', h('div', 'a', qName(e.it)), h('div', 'b', [qArtist(e.it), album(e.it)].filter(Boolean).join(' — '))),
+                h('span', 'd', length(e.it) ? T.dur(length(e.it)) : ''));
             el._at = e.at;
             return el;
           });
@@ -468,9 +483,9 @@
 
     function scrollTo(i, animate) {
       const el = lineEls[i];
-      const y = el ? el.offsetTop - right.clientHeight * 0.3 : 0;
+      const y = el ? el.offsetTop + el.offsetHeight / 2 - right.clientHeight * 0.47 : 0;   // Local change: its middle at the screen's
       lyr.style.transition = animate === false ? 'none' : '';
-      lyr.style.transform = 'translateY(' + (-Math.max(0, y)) + 'px)';
+      lyr.style.transform = 'translateY(' + (-y) + 'px)';
     }
 
     // Light the line and words due now, then sleep until the next word or line changes anything.
@@ -605,7 +620,7 @@
       if (idle()) center();                                    // the LIVE badge may have come or gone
       if (key === itemKey) return;
       itemKey = key;
-      swapCover(T.art(art, 600));
+      swapCover(T.art(art, T.px(300, 1200)));
       favId = np.songId || (a.playParams && a.playParams.catalogId) || (/^\d+$/.test(np.id) ? np.id : '');
       bFav.classList.remove('on');
       bFav.hidden = !favId;

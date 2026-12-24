@@ -238,9 +238,32 @@ public class MainActivity extends Activity {
 
     private final ArrayList<android.animation.Animator> splashAnims = new ArrayList<>();
 
+    /**
+     * Local change: our native screens are drawn for 960x540, as the interface is: one unit of that in this window's
+     * pixels, whatever the TV's resolution, density or shape.
+     */
+    static float unit(Activity a) {
+        int w, h;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Rect r = a.getWindowManager().getCurrentWindowMetrics().getBounds();
+            w = r.width();
+            h = r.height();
+        } else {
+            android.util.DisplayMetrics d = a.getResources().getDisplayMetrics();
+            w = d.widthPixels;
+            h = d.heightPixels;
+        }
+        return Math.min(w / 960f, h / 540f);
+    }
+
+    /** The TV's font size, when it makes the text larger. */
+    static float textScale(Activity a) {
+        return Math.max(1f, a.getResources().getConfiguration().fontScale);
+    }
+
     /** App-coloured tile with a breathing glow and three loading dots: alpha/scale animations only. */
     private View makeSplash() {
-        float dp = getResources().getDisplayMetrics().density;
+        float dp = unit(this);
         FrameLayout f = new FrameLayout(this);
         f.setBackgroundColor(Color.BLACK);
 
@@ -286,7 +309,7 @@ public class MainActivity extends Activity {
             TextView title = new TextView(this);
             title.setText(getApplicationInfo().loadLabel(getPackageManager()));
             title.setTextColor(Color.WHITE);
-            title.setTextSize(28);
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 28 * dp * textScale(this));
             title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
             tp = new android.widget.LinearLayout.LayoutParams(-2, -2);
             tp.topMargin = (int) (20 * dp);
@@ -311,7 +334,7 @@ public class MainActivity extends Activity {
         }
         splashStatus = new TextView(this);
         splashStatus.setTextColor(0xFF8A8A8E);
-        splashStatus.setTextSize(14);
+        splashStatus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 15 * dp * textScale(this));
         splashStatus.setGravity(Gravity.CENTER);
         splashStatus.setAlpha(0f);
         android.widget.LinearLayout.LayoutParams sp = new android.widget.LinearLayout.LayoutParams((int) (420 * dp), -2);
@@ -502,6 +525,8 @@ public class MainActivity extends Activity {
         };
         WebSettings s = v.getSettings();
         s.setJavaScriptEnabled(true);
+        // Local change: the TV's font size can make the text larger, never smaller than it was designed.
+        s.setTextZoom(Math.max(100, Math.round(getResources().getConfiguration().fontScale * 100)));
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         // Apple's sign-in opens a popup and reports back to its opener
@@ -827,6 +852,11 @@ public class MainActivity extends Activity {
         public void exit() {
             runOnUiThread(() -> moveTaskToBack(true));
         }
+    }
+
+    /** Whether this screen is showing (Media closes an idle app only when it isn't). */
+    boolean onScreen() {
+        return started;
     }
 
     private void setTv(boolean on) {

@@ -53,6 +53,33 @@
     applyPrefs();
   };
 
+  // ---------------------------------------------------------------- any screen size
+
+  // Local change: the interface is drawn for 960x540. Every size in the styles (and in h()'s style) is turned into
+  // that many units (--u): the unit is 1px on a TV that gives apps 960x540, whatever its real resolution, and
+  // larger or smaller elsewhere, so it all stays in proportion and nothing is cut off. Hairlines (1px) stay thin.
+  // In code, T.u turns a designed size into pixels; sizes read from the page already are pixels.
+  function units(text) {
+    return String(text).replace(/(-?\d*\.?\d+)px\b/g, (m, n) => Math.abs(n) <= 1 ? m : 'calc(' + n + ' * var(--u))');
+  }
+  T.u = 1;
+  // How many pixels to ask of a picture shown at a designed size: what the screen really draws (four times as many
+  // on a TV whose apps are 4K), in a few set sizes, up to max; less where memory is short.
+  const SIZES = [80, 96, 120, 160, 216, 260, 320, 360, 480, 600, 640, 800, 1000, 1200, 1280, 1600, 1920, 2560, 3840];
+  const lowMemory = (navigator.deviceMemory || 4) <= 2;
+  T.px = function (size, max) {
+    max = max || 640;
+    if (lowMemory) max = Math.min(max, max > 1200 ? 1920 : max > 640 ? 900 : 600);
+    const need = size * T.u * (window.devicePixelRatio || 1) * 0.94;
+    return SIZES.find((n) => n >= need && n <= max) || max;
+  };
+  // Cards per row, and their size, for the room there is (beside the menu's rail).
+  T.cols = function (about, gap, width) {
+    const room = width || innerWidth / T.u - 78 - 80;
+    const n = Math.max(2, Math.round((room + gap) / (about + gap)));
+    return { n, w: Math.floor((room + gap) / n - gap) };
+  };
+
   // ---------------------------------------------------------------- DOM helpers
 
   // h('div', 'cls', kids…) or h('div', {class, text, style, onok, onhold, onfocus, onkey, attr…}, kids…)
@@ -64,7 +91,7 @@
       if (v == null || v === false) continue;
       if (k === 'class') e.className = v;
       else if (k === 'text') e.textContent = v;
-      else if (k === 'style') e.style.cssText = v;
+      else if (k === 'style') e.style.cssText = units(v);
       else if (k.startsWith('on')) e['_' + k] = v;           // our own handlers, not DOM events
       else e.setAttribute(k, v === true ? '' : v);
     }
@@ -95,6 +122,12 @@
   T.dur = (ms) => {
     const s = Math.round((ms || 0) / 1000);
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  // "3 h 12 min", "48 min": how long a whole playlist plays.
+  T.long = (ms) => {
+    const m = Math.max(1, Math.round(ms / 60e3));
+    return m < 60 ? T.t('%s мин', m) : T.t('%s ч %s мин', Math.floor(m / 60), String(m % 60).padStart(2, '0'));
   };
 
   // ---------------------------------------------------------------- icons
@@ -251,11 +284,11 @@
     for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
     try {
       for (const k of Object.keys(localStorage)) {
-        if (k.startsWith(STORE + prefix) || (!prefix && k.startsWith(COVERS))) localStorage.removeItem(k);
+        if (k.startsWith(STORE + prefix) || (!prefix && (k.startsWith(COVERS) || k.startsWith(INFO)))) localStorage.removeItem(k);
       }
     } catch (e) {}
   };
-  const COVERS = 'amtv.cover.';
+  const COVERS = 'amtv.cover.', INFO = 'amtv.info2.';
 
   // ---------------------------------------------------------------- shell
 
@@ -287,13 +320,30 @@
 
   const style = h('style');
   root.append(style);
-  T.css = (text) => { style.textContent += '\n' + text; };
+  T.css = (text) => { style.textContent += '\n' + units(text); };
+
+  let fitted = '', fitT = 0;
+  function fit() {
+    const size = innerWidth + 'x' + innerHeight + '@' + devicePixelRatio;
+    if (size === fitted || innerWidth < 100 || innerHeight < 100) return false;
+    fitted = size;
+    T.u = Math.min(innerWidth / 960, innerHeight / 540);
+    host.style.setProperty('--u', T.u + 'px');
+    return true;
+  }
+  fit();
+  const onResize = () => { clearTimeout(fitT); fitT = setTimeout(() => { if (fit()) refit(); }, 120); };
+  window.addEventListener('resize', onResize);
+  listeners.push(() => { window.removeEventListener('resize', onResize); clearTimeout(fitT); });
 
   // Local change: one backdrop for every screen: a 64×36 blurred paint of the playing cover, stretched by the
   // GPU, made once per cover (it was Now Playing's own). Under it a neutral dark; over it a dark layer.
   const backA = h('canvas', { width: 64, height: 36 }), backB = h('canvas', { width: 64, height: 36 });
   const back0 = h('div', 'back', backA, backB, h('div', 'shade'));
-  const nav = h('nav', 'nav glass');
+  // Local change: the side menu: a rail of icons that is always there, and the whole menu while it has the focus.
+  // Two glass panes of fixed sizes that take turns, so opening it only fades and moves layers (no layout).
+  const rail = h('div', 'pane rail glass');
+  const nav = h('nav', 'nav', rail, h('div', 'pane full glass'));
   const stage = h('div', 'stage');
   const toastEl = h('div', 'toast');
   const layer = h('div', 'layer');                          // menus and dialogs
@@ -362,7 +412,7 @@
   T.stage = stage;
 
   T.css(`
-:host { all: initial; --nav: 208px; --gut: 28px; --r: 24px; --pad: 10px; --line: rgba(255,255,255,.16); }
+:host { all: initial; --nav: 78px; --gut: 40px; --r: 24px; --pad: 10px; --line: rgba(255,255,255,.16); }
 * { box-sizing: border-box; }
 :host, .stage { font-family: "AMTV Brand", Roboto, "Noto Sans", system-ui, sans-serif; color: #f2f2f5; -webkit-font-smoothing: antialiased; }
 .ic { display: inline-flex; width: 1em; height: 1em; flex: none; align-items: center; justify-content: center; }
@@ -382,29 +432,42 @@ img { display: block; }
 .glass { background: linear-gradient(155deg, rgba(255,255,255,.17), rgba(255,255,255,.04) 38%, rgba(255,255,255,.09)), rgba(30,30,38,.5);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), inset 0 1px 0 rgba(255,255,255,.38), inset 0 -1px 0 rgba(255,255,255,.12), 0 12px 30px rgba(0,0,0,.28); }
 :host(.lite) .glass { background: #1d1d23; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-:host(.lite) :is(.back canvas, .nav, .tab, .screen, .page, .track, .card, .spot, .btn, .chip, .sbox, .keyb, .qv, .chrome, .left) { transition: none !important; }
+:host(.lite) :is(.back canvas, .stage, .nav, .pane, .tab, .lb, .ico, .screen, .page, .track, .card, .spot, .btn, .chip, .sbox, .keyb, .qv, .chrome, .left) { transition: none !important; }
 
-.nav { position: absolute; left: 14px; top: 14px; bottom: 14px; width: 186px; z-index: 5; padding: var(--pad); border-radius: var(--r);
-  display: flex; flex-direction: column; gap: 2px; overflow: hidden; transition: opacity .25s; }
-.nav.ghost:not(.has-focus) { opacity: 0; pointer-events: none; }
-.tab { flex: none; height: 34px; padding: 0 12px; border-radius: calc(var(--r) - var(--pad)); font-size: 13.5px; font-weight: 500; color: rgba(255,255,255,.78);
-  white-space: nowrap; display: flex; align-items: center; gap: 10px; transition: background-color .15s, color .15s; }
-.tab .ic { font-size: 16px; }
-.tab.sub { height: 27px; padding-left: 38px; font-size: 12.5px; color: rgba(255,255,255,.62); }
-.tab.sel { color: #fff; font-weight: 600; background: rgba(255,255,255,.12); }
-.tab.open { color: #fff; font-weight: 600; }
-.tab.focus { background: #f5f5f7; color: #111; }
-.tab .eq { width: 16px; justify-content: center; }
-.acct { height: 46px; gap: 9px; padding: 0 8px; margin-bottom: 6px; font-weight: 600; color: #fff; }
-.acct .nm { overflow: hidden; text-overflow: ellipsis; }
-.acct .av { flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; background: #55555f; color: #fff; font-size: 12px;
+.nav { position: absolute; left: 22px; top: 22px; bottom: 22px; width: 206px; z-index: 5; padding: var(--pad);
+  display: flex; flex-direction: column; gap: 2px; pointer-events: none; transition: opacity .2s; }
+.nav.unfolded { pointer-events: auto; }
+.pane { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r); transition: opacity .18s ease-out; will-change: opacity; }
+.pane.rail { width: 56px; pointer-events: auto; }
+.pane.full { width: 206px; opacity: 0; background-color: rgba(26,26,33,.8); }
+.nav.unfolded .pane.rail { opacity: 0; }
+.nav.unfolded .pane.full { opacity: 1; }
+.nav.ghost:not(.unfolded) { opacity: 0; }
+.nav.ghost:not(.unfolded) .pane { pointer-events: none; }
+.tab { position: relative; flex: none; height: 36px; border-radius: calc(var(--r) - var(--pad)); font-size: 14.5px; font-weight: 500;
+  color: rgba(255,255,255,.84); white-space: nowrap; display: flex; align-items: center; gap: 8px; transition: transform .2s ease-out, opacity .15s, background-color .12s, color .12s; }
+.tab .ico { flex: none; width: 36px; height: 36px; border-radius: calc(var(--r) - var(--pad)); display: flex; align-items: center; justify-content: center; transition: background-color .15s; }
+.tab .ic { font-size: 18px; }
+.tab .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; transition: opacity .15s; }
+.tab.sub { height: 28px; padding-left: 44px; font-size: 13px; color: rgba(255,255,255,.74); }
+.tab.sel, .tab.open { color: #fff; font-weight: 600; }
+.nav.unfolded .tab.sel { background: rgba(255,255,255,.14); }
+.nav:not(.unfolded) .tab:is(.sel, .open) .ico { background: rgba(255,255,255,.18); }
+.nav:not(.unfolded) .lb { opacity: 0; }
+.nav:not(.unfolded) .tab.sub { opacity: 0; }
+.nav:not(.unfolded) .tab.after { transform: translateY(-150px); }
+.nav .tab.focus, .nav.unfolded .tab.focus { background: #f5f5f7; color: #111; }
+.acct { height: 44px; margin-bottom: 6px; font-weight: 600; color: #fff; }
+.acct .av { flex: none; width: 32px; height: 32px; margin: 0 2px; border-radius: 50%; overflow: hidden; background: #55555f; color: #fff; font-size: 12.5px;
   font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .acct .av img { width: 100%; height: 100%; object-fit: cover; }
 .eq { display: flex; gap: 2px; align-items: flex-end; height: 11px; }
 .eq i { width: 2px; height: 100%; border-radius: 1px; background: #8e8e93; transform-origin: 50% 100%; transition: background-color .3s; }
 .playing .eq i { background: #fa233b; }
 
-.stage { position: absolute; inset: 0; }
+/* The menu open: everything slides over by what it grew (its size stays the same); not under the player. */
+.stage { position: absolute; inset: 0; transition: transform .2s ease-out; }
+:host(.open) .stage { transform: translateX(150px); }
 .screen { position: absolute; inset: 0; padding-left: var(--nav); overflow: hidden; }
 .screen.full { padding-left: 0; }
 /* Local change: a visited screen keeps its layout while hidden, so it comes back in half the time (Home 107 -> 49 ms,
@@ -412,10 +475,10 @@ img { display: block; }
 .screen[hidden]:not(.np) { display: block !important; content-visibility: hidden; visibility: hidden; pointer-events: none; }
 .screen.enter { opacity: .3; }
 .screen.enter.in { opacity: 1; transition: opacity .15s ease-out; }
-.page { position: relative; padding: 24px 0 60px; transition: transform .25s ease-out; will-change: transform; }
+.page { position: relative; padding: 30px 0 60px; transition: transform .25s ease-out; will-change: transform; }
 
-h1 { font-size: 26px; font-weight: 700; letter-spacing: -.4px; margin: 4px var(--gut) 18px; }
-h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -.4px; margin: 4px var(--gut) 18px; }
+h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf { margin-bottom: 18px; }
 .vp { overflow: hidden; padding: 12px 0 10px; }
 .track { position: relative; display: flex; gap: 14px; padding: 0 var(--gut); transition: transform .22s ease-out; }
@@ -424,8 +487,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
 .card .art { position: relative; width: var(--w, 130px); height: var(--h, var(--w, 130px)); border-radius: 10px; overflow: hidden; background: #1c1c1e; }
 .card .art img, .card .art .noart { width: 100%; height: 100%; object-fit: cover; }
 .card.round .art { border-radius: 50%; }
-.card .t1 { margin-top: 7px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .t2 { margin-top: 2px; font-size: 10.5px; color: rgba(255,255,255,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .t1 { margin-top: 8px; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .t2 { margin-top: 2px; font-size: 12px; color: rgba(255,255,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card.focus { transform: scale(1.08); }
 .card.focus .art { box-shadow: 0 10px 24px rgba(0,0,0,.55); outline: 2px solid rgba(255,255,255,.85); }
 .card.focus .art::after, .spot.focus .art::after { content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -435,31 +498,32 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
 .mosaic img { width: 100% !important; height: 100% !important; min-width: 0; min-height: 0; object-fit: cover; }
 .mosaic .ic { grid-area: 1 / 1 / 3 / 3; place-self: center; font-size: 30px; color: rgba(255,255,255,.45); }
 .zone { overflow: hidden; }
-.card .badge { position: absolute; left: 6px; top: 6px; font-size: 9px; font-weight: 700; background: #fa233b; color: #fff; padding: 1px 5px; border-radius: 4px; }
+.card .badge { position: absolute; left: 6px; top: 6px; font-size: 11.5px; font-weight: 700; background: #d8142b; color: #fff; padding: 1px 5px; border-radius: 4px; }
 .noart { background: rgba(255,255,255,.1); }
 .noart:not(.mosaic) { display: flex; align-items: center; justify-content: center; font-size: 30px; color: rgba(255,255,255,.45); }
 .th.noart { font-size: 18px !important; }
 
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 18px; background: rgba(255,255,255,.14);
-  font-size: 14px; font-weight: 600; transition: transform .15s, background-color .15s, color .15s; }
+  font-size: 14.5px; font-weight: 600; transition: transform .15s, background-color .15s, color .15s; }
 .btn .ic { font-size: 16px; }
 .btn.red { background: #fa233b; }
 .btn.focus { transform: scale(1.06); background: linear-gradient(155deg, #fff, #e4e4ea); color: #000; box-shadow: inset 0 0 0 1px #fff, 0 8px 20px rgba(0,0,0,.4); }
 .btns { display: flex; gap: 14px; padding: 6px 0; }
 
-.list .item { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: 8px; font-size: 14px; }
-.list .item.focus { background: #f2f2f5; color: #000; }
+.list .item { display: flex; align-items: center; gap: 14px; padding: 9px 12px; border-radius: 12px; font-size: 14.5px; }
+.list .item.focus { background: #f5f5f7; color: #000; box-shadow: 0 8px 20px rgba(0,0,0,.35); }
 .list .item.focus .b, .list .item.focus .d, .list .item.focus .n { color: #555; }
 .item .ex { font-size: 10px; color: #8a8a8e; margin-left: 5px; vertical-align: -1px; }
-.item .n { width: 24px; text-align: right; color: rgba(255,255,255,.55); font-size: 13px; flex: none; }
+.item .n { width: 24px; text-align: right; color: rgba(255,255,255,.72); font-size: 13px; flex: none; }
 .item .th { width: 40px; height: 40px; border-radius: 5px; flex: none; object-fit: cover; }
 .item .tx { flex: 1; min-width: 0; }
 .item .a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .b { font-size: 11.5px; color: rgba(255,255,255,.6); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .d { color: rgba(255,255,255,.6); font-size: 12px; flex: none; }
-.item.now .a { color: #fa233b; }
+.item .b { font-size: 12px; color: rgba(255,255,255,.72); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .d { color: rgba(255,255,255,.72); font-size: 13px; flex: none; font-variant-numeric: tabular-nums; }
+.item.now .a { color: #ff5a6e; }
+.list .item.now.focus .a { color: #c8102a; }
 
-.msg { margin: 60px var(--gut); color: #8a8a8e; font-size: 16px; }
+.msg { margin: 60px var(--gut); color: rgba(255,255,255,.72); font-size: 16px; }
 .msg.err { color: #ff6b5e; }
 .skel { display: flex; gap: 14px; padding: 12px var(--gut); }
 .skel div { width: 130px; height: 130px; border-radius: 10px; background: rgba(255,255,255,.07); flex: none; }
@@ -516,7 +580,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     if (zone) zone._mem = el;
     cur = el;
     el.classList.add('focus');
-    if (nav.classList.contains('has-focus') !== inNav(el)) { nav.classList.toggle('has-focus', inNav(el)); eqStep(); }
+    syncNav();
     const row = rowOf(el);
     if (row) { row._mem = el; ensureX(row, el); }
     const s = active();
@@ -524,11 +588,33 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     el._onfocus && el._onfocus(el);
   };
 
+  // The menu is open while it has the focus, or an option menu opened from it does.
+  function syncNav() {
+    const on = inNav(cur) || (layer.classList.contains('on') && inNav(menuReturn));
+    const was = nav.classList.contains('unfolded');
+    nav.classList.toggle('has-focus', on);
+    nav.classList.toggle('unfolded', on);
+    host.classList.toggle('open', on && !nav.classList.contains('ghost'));
+    if (was !== on) eqStep();
+  }
+
+  // Another size: shelves and pages go back to their start, grids are laid out again, and the focus stays on the
+  // same thing (which brings it back into view).
+  function refit() {
+    const keep = cur && cur._item, s = active();
+    for (const el of root.querySelectorAll('.track, .page')) { el._x = el._y = 0; el.style.transform = ''; }
+    for (const el of root.querySelectorAll('.gridbox')) if (el._regrid) el._regrid();
+    if (s && s.onfit) s.onfit();
+    if (cur && cur.isConnected) return T.focus(cur);
+    if (!s) return;
+    T.focus([...s.el.querySelectorAll('.f')].find((el) => keep && el._item === keep) || first(s) || navEl());
+  }
+
   // Shelves slide sideways: keep the focused card inside, with the next one peeking.
   function ensureX(row, el) {
     const tr = row.querySelector('.track');
     if (!tr || !tr.contains(el)) return;
-    const W = tr.parentNode.clientWidth, pad = 28, peek = 60;
+    const W = tr.parentNode.clientWidth, pad = 40 * T.u, peek = 60 * T.u;
     const last = tr.lastElementChild;
     const max = Math.max(0, last.offsetLeft + last.offsetWidth + pad - W);
     let x = tr._x || 0;
@@ -543,11 +629,11 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     const own = zone && zone._page, page = own || s.page, H = (own ? zone : s.el).clientHeight;
     let top = 0;
     for (let e = target; e && e !== page; e = e.offsetParent) top += e.offsetTop;
-    const hgt = target.offsetHeight;
+    const hgt = target.offsetHeight, edge = 70 * T.u;
     let y = page._y || 0;
-    if (target.classList.contains('shelf') || target.hasAttribute('data-snap')) y = top - 12;
-    else if (top - y < 70) y = top - 70;
-    else if (top + hgt - y > H - 70) y = top + hgt - H + 70;
+    if (target.classList.contains('shelf') || target.hasAttribute('data-snap')) y = top - 18 * T.u;
+    else if (top - y < edge) y = top - edge;
+    else if (top + hgt - y > H - edge) y = top + hgt - H + edge;
     y = Math.max(0, Math.min(y, page.offsetHeight - H));
     if (y !== page._y) { page._y = y; page.style.transform = 'translateY(' + (-y) + 'px)'; }
   }
@@ -605,7 +691,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   function moveH(dir) {
     const s = active();
     if (inNav(cur)) {
-      if (dir > 0 && s) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s));
+      if (dir > 0) leaveNav();
       return;
     }
     const row = rowOf(cur);
@@ -620,6 +706,13 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     if (dir < 0) focusNav();
   }
 
+  // Closes the menu: back to where the focus was. False while the screen has nothing to focus yet.
+  function leaveNav() {
+    const s = active(), to = s && (s.focusEl && visible(s.focusEl) ? s.focusEl : first(s));
+    if (to) T.focus(to);
+    return !!to;
+  }
+
   function first(s) {
     const rows = rowsIn(s.el);
     return rows.length ? pickIn(rows[0], null) : null;
@@ -628,7 +721,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
 
   // ---------------------------------------------------------------- tabs, screens, back
 
-  // Local change: the side menu, always open, the library's sections under it. (Radio is gone: its page does
+  // Local change: the side menu, the library's sections under it (only while it is open). (Radio is gone: its page does
   // not exist in every country.) LIB is also what the library screen loads.
   const LIB = T.LIB = [
     ['playlists', T.t('Плейлисты'), '/v1/me/library/playlists', { limit: 100, include: 'catalog' }],
@@ -644,7 +737,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   const navItems = () => [...nav.querySelectorAll('.f')].filter(visible);
 
   // Who is signed in: the name and photo the app keeps on the TV (initials without a photo). OK: switch account.
-  const av = h('div', 'av'), acctName = h('span', 'nm');
+  const av = h('div', 'av'), acctName = h('span', 'lb');
   const acct = h('div', { class: 'tab acct f', onok: () => T.menu(acctName.textContent, [
     { label: T.t('Сменить аккаунт'), run: () => native.switchAccount() }, { label: T.t('Отмена'), run: () => {} }]) }, av, acctName);
   if (native.profileName) nav.append(acct);
@@ -673,8 +766,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     return t;
   }
   for (const [id, label, icon] of TABS) {
-    tabEls[id] = navItem('', () => id === tab, () => T.tab(id), icon ? T.icon(icon) : null,
-      id === 'now' ? h('span', 'eq', h('i'), h('i'), h('i')) : null, label);
+    tabEls[id] = navItem(/browse|search|settings/.test(id) ? ' after' : '', () => id === tab, () => T.tab(id),
+      h('span', 'ico', icon ? T.icon(icon) : h('span', 'eq', h('i'), h('i'), h('i'))), h('span', 'lb', label));
     if (id === 'library') for (const [sub, name] of LIB) {
       subEls[sub] = navItem(' sub', () => tab === 'library' && T.libSection === sub, () => T.section(sub), name);
     }
@@ -729,6 +822,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
       void nav.offsetWidth;
       nav.style.transition = '';
     } else nav.classList.toggle('ghost', !!s.ghostNav);
+    syncNav();
     if (focusIt) T.focus(s.focusEl && visible(s.focusEl) ? s.focusEl : first(s) || navEl());
     s.onshow && s.onshow();
     eqStep();
@@ -810,6 +904,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   function back() {
     if (layer.classList.contains('on')) { T.closeMenu(); return true; }
     if (cancelOpen()) return true;
+    if (inNav(cur) && leaveNav()) return true;              // Local change: Back closes the menu first
     if (cur && cur._onkey && cur._onkey('back')) return true;
     const st = stacks[tab];
     if (st && st.length > 1) {
@@ -818,11 +913,9 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
       drop(old);
       return true;
     }
-    if (inNav(cur) && tab === 'home') return false;         // home tab, at the bar: leave the app
     if (tab === 'now') { T.tab(prevTab, true); return true; }
     if (tab !== 'home') { T.tab('home', true); return true; }
-    if (!inNav(cur)) { focusNav(); return true; }
-    return false;
+    return false;                                           // Home, with the menu closed: leave the app
   }
 
   function focusNav() { T.focus(navEl()); }
@@ -873,6 +966,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     if (s && s.poke && !layer.classList.contains('on') && s.poke()) return;   // it only woke the player's controls
     const f = e.target.closest && e.target.closest('.f');
     if (layer.classList.contains('on') && !(f && layer.contains(f))) { if (!e.target.closest('.menu')) T.closeMenu(); return; }
+    if (e.target === rail) return focusNav();                 // a click on the rail opens the menu, one outside closes it
+    if (inNav(cur) && !layer.classList.contains('on') && !nav.contains(e.target)) { leaveNav(); return; }
     if (!f || f.closest('[hidden]')) return;
     const p = press = { f, x: e.clientX, y: e.clientY };
     p.timer = setTimeout(() => { if (press !== p) return; press = null; T.focus(f); T.key('hold'); }, 600);
@@ -960,24 +1055,73 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
       const el = coverLine.shift();
       if (!el.isConnected) continue;
       covering++;
-      fillCover(el).catch((e) => console.log('amtv cover', e)).finally(() => { covering--; coverNext(); });
+      el._job().catch((e) => console.log('amtv cover', e)).finally(() => { covering--; coverNext(); });
     }
   }
+  // Runs job once el is on screen or nearly: two at a time, covers and playlist details together.
+  T.whenSeen = (el, job) => { el._job = job; coverEye.observe(el); };
+
+  // A playlist's first songs, for its cover and its details: asked for once, and let go soon after (some lists are
+  // long). They don't go to the cache of the pages.
+  const pages = new Map();
+  const tracksPath = (x) => (/^p\./.test(x.id) ? '/v1/me/library/playlists/' : '/v1/catalog/' + T.sf() + '/playlists/') + x.id + '/tracks';
+  function firstPage(x) {
+    const id = era + ':' + x.id;
+    if (!pages.has(id)) {
+      const asked = fetchFresh('', tracksPath(x), { limit: 100 });
+      pages.set(id, asked);
+      asked.catch(() => pages.delete(id));
+      setTimeout(() => pages.delete(id), 30e3);
+    }
+    return pages.get(id);
+  }
+
+  // How many songs a playlist has and how long it plays: {n, ms}. ms is 0 unless every song says how long it is, and
+  // n null when Apple doesn't say and there are over 500. Kept for a day, or until the playlist changes; never asked
+  // for while the remote is in use. null: not for this account any more.
+  T.listInfo = async function (x) {
+    const key = INFO + x.id, stamp = (x.attributes || {}).lastModifiedDate || '', now = era;
+    try {
+      const kept = JSON.parse(localStorage.getItem(key));
+      if (kept && kept.stamp === stamp && Date.now() - kept.t < 864e5) return kept;
+    } catch (e) {}
+    await T.quiet();
+    if (now !== era) return null;
+    const one = await firstPage(x), total = one.meta && one.meta.total;
+    let n = 0, ms = 0, all = true, next = one.next, page = one;
+    for (let k = 1; ; k++) {
+      for (const t of page.data || []) {
+        if (/videos/.test(t.type)) continue;
+        const len = (t.attributes || {}).durationInMillis;
+        n++;
+        if (len) ms += len; else all = false;
+      }
+      if (!next || k >= 5 || total > 500 || now !== era) break;
+      await T.quiet();
+      page = await fetchFresh('', next, { limit: 100 });
+      next = page.next;
+    }
+    if (now !== era) return null;
+    const info = { t: Date.now(), stamp, n: !next ? n || (total === 0 ? 0 : null) : total || null,   // an empty answer without a total isn't an empty list
+      ms: !next && all ? ms : 0 };
+    try { localStorage.setItem(key, JSON.stringify(info)); } catch (e) {}
+    return info;
+  };
+
   async function fillCover(el) {
     const x = el._cover, key = COVERS + x.id, stamp = (x.attributes || {}).lastModifiedDate || '', now = era;
     let kept = null;
     try { kept = JSON.parse(localStorage.getItem(key)); } catch (e) {}
     let urls = kept && kept.stamp === stamp && Date.now() - kept.t < 864e5 ? kept.urls : null;
     if (!urls) {
-      const lib = /^p\./.test(x.id);
-      const r = await T.api((lib ? '/v1/me/library/playlists/' : '/v1/catalog/{sf}/playlists/') + x.id + '/tracks', { limit: 20 });
+      const r = await firstPage(x);
       if (now !== era) return;
       urls = [...new Set((r.data || []).map((t) => { const a = artOf(t); return a && a.url; }).filter(Boolean))].slice(0, 4);
       if (urls.length < 4) urls = urls.slice(0, 1);
       try { if (urls.length) localStorage.setItem(key, JSON.stringify({ t: Date.now(), stamp, urls })); } catch (e) {}
     }
     if (!urls.length) return;
-    const px = urls.length > 1 ? el._px / 2 : el._px;
+    const px = T.px(urls.length > 1 ? el._size / 2 : el._size);
     el.classList.toggle('one', urls.length === 1);
     el.replaceChildren(...urls.map((url) => {
       const img = T.img(T.art({ url }, px));
@@ -988,13 +1132,14 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
       return img;
     }));
   }
-  T.cover = function (x, px, cls) {
+  // size: how big it is shown (a designed size), as everywhere T.px is used.
+  T.cover = function (x, size, cls) {
     const a = artOf(x);
-    if (a || !/playlists/.test(x.type || '')) return T.img(T.art(a, px), cls);
+    if (a || !/playlists/.test(x.type || '')) return T.img(T.art(a, T.px(size)), cls);
     const el = h('div', (cls ? cls + ' ' : '') + 'noart mosaic', T.icon('playlists'));
     el._cover = x;
-    el._px = px;
-    coverEye.observe(el);
+    el._size = size;
+    T.whenSeen(el, () => fillCover(el));
     return el;
   };
 
@@ -1029,11 +1174,14 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     const w = opts.w || 130, hh = opts.h || w;
     const artwork = (opts.wide && (a.editorialArtwork && (a.editorialArtwork.superHeroWide || a.editorialArtwork.subscriptionHero))) || artOf(x);
     const sub = opts.sub != null ? opts.sub : (a.artistName || a.curatorName || (x.type === 'stations' ? T.t('Станция') : ''));
-    return h('div', { class: 'card f' + (opts.round || /artists/.test(x.type) ? ' round' : ''), style: '--w:' + w + 'px',
+    const px = T.px(w);
+    const card = h('div', { class: 'card f' + (opts.round || /artists/.test(x.type) ? ' round' : ''), style: '--w:' + w + 'px',
       onok: () => T.activate(x), onhold: () => T.itemMenu(x), onfocus: () => T.dwell(x) },
       h('div', { class: 'art', style: 'background:' + T.color(artwork) },
-        artwork ? T.img(T.art(artwork, w * 2, hh * 2)) : T.cover(x, w * 2), x.type === 'stations' && a.isLive ? h('span', 'badge', 'LIVE') : null),
+        artwork ? T.img(T.art(artwork, px, px * hh / w)) : T.cover(x, w), x.type === 'stations' && a.isLive ? h('span', 'badge', 'LIVE') : null),
       h('div', 't1', T.title(x)), sub ? h('div', 't2', sub) : null);
+    card._item = x;
+    return card;
   };
 
   // Resting on a card for a moment fetches what its page needs, so OK opens it from the cache.

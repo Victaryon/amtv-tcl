@@ -81,7 +81,7 @@
   let room = 0, typingIn = null;
   function reveal() {
     const b = document.getElementById('amtv-signin-hint');
-    const small = innerHeight < 400;
+    const small = innerHeight < screen.height * 0.75;       // the keyboard took the rest, whatever the TV's size
     if (b) b.style.display = small ? 'none' : '';
     const d = widget() || document, el = d.activeElement;
     if (!small || !el || el.tagName !== 'INPUT') { room = innerHeight; typingIn = null; return; }

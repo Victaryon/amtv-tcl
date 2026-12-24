@@ -11,13 +11,13 @@
 
   T.css(`
 .spot { flex: none; width: var(--w, 300px); transition: transform .15s ease-out; }
-.spot .lb { height: 58px; overflow: hidden; }
-.spot .bd { font-size: 10px; font-weight: 700; letter-spacing: 1.1px; color: #9a9aa0; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot .lb { height: 66px; overflow: hidden; }
+.spot .bd { font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spot .tt { font-size: 15px; font-weight: 700; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.spot .st { font-size: 12px; color: #8a8a8e; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot .st { font-size: 12.5px; color: rgba(255,255,255,.72); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spot .art { position: relative; width: var(--w, 300px); height: calc(var(--w, 300px) / 1.78); border-radius: 9px; overflow: hidden; background: #1c1c1e; margin-top: 8px; }
 .spot .art img, .spot .art .noart { width: 100%; height: 100%; object-fit: cover; }
-.spot .blurb { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 10px 8px; font-size: 10.5px; line-height: 1.35;
+.spot .blurb { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 10px 8px; font-size: 12px; line-height: 1.35;
   background: linear-gradient(transparent, rgba(0,0,0,.8)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .spot.focus { transform: scale(1.05); }
 .spot.focus .art { outline: 2.5px solid #fff; outline-offset: 2px; }
@@ -25,7 +25,7 @@
 
 .chips { display: flex; gap: 10px; padding: 0 var(--gut) 6px; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 20px; background: rgba(255,255,255,.1);
-  font-size: 13px; transition: transform .15s, background-color .15s, color .15s; }
+  font-size: 13.5px; transition: transform .15s, background-color .15s, color .15s; }
 .chip .ic { font-size: 15px; }
 .chip.sel { background: rgba(255,255,255,.24); color: #fff; font-weight: 600; }
 .chip.focus { background: #fff; color: #000; transform: scale(1.06); }
@@ -33,16 +33,16 @@
 .cols2 { display: flex; gap: 12px; padding: 0 calc(var(--gut) - 12px); }
 .cols2 .item { flex: 1; min-width: 0; }
 
-.detail .side { position: absolute; left: calc(var(--nav) + var(--gut)); top: 24px; width: 190px; }
+.detail .side { position: absolute; left: calc(var(--nav) + var(--gut)); top: 30px; width: 190px; }
 .detail .side .cover { width: 190px; height: 190px; border-radius: 12px; overflow: hidden; background: #1c1c1e; }
 .detail .side .cover img, .detail .side .cover .noart { width: 100%; height: 100%; object-fit: cover; }
 .detail .side .nm { font-size: 19px; font-weight: 700; margin-top: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.detail .side .by { font-size: 14px; color: #fa233b; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.detail .side .meta { font-size: 11.5px; color: #8a8a8e; margin-top: 6px; }
-.detail .side .nt { font-size: 11.5px; color: #8a8a8e; margin-top: 10px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
-.detail .page { margin-left: 236px; padding-right: 24px; }
+.detail .side .by { font-size: 14.5px; color: #ff5a6e; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detail .side .meta { font-size: 13px; color: rgba(255,255,255,.72); margin-top: 6px; }
+.detail .side .nt { font-size: 12px; color: rgba(255,255,255,.72); margin-top: 10px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.detail .page { margin-left: 250px; padding-right: 40px; max-width: 1000px; }
 .detail .btns { gap: 8px; }
-.detail .btn { padding: 9px 14px; font-size: 13px; }
+.detail .btn { padding: 9px 14px; font-size: 13.5px; }
 .detail .list { padding: 6px 0; }
 .item .pop { width: 6px; height: 6px; border-radius: 50%; background: #8a8a8e; flex: none; margin-right: -8px; }
 .item .pop.off { visibility: hidden; }
@@ -53,8 +53,8 @@
 .hero .sh { position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.05), rgba(0,0,0,.55)); }
 .hero .tx { position: absolute; left: var(--gut); right: var(--gut); bottom: 84px; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
 .hero .nm { font-size: 38px; font-weight: 800; letter-spacing: -.5px; }
-.hero .fx { font-size: 12.5px; color: #c8c8cc; margin-top: 4px; }
-.bio { margin: 0 var(--gut) 16px; font-size: 12.5px; line-height: 1.5; color: #b0b0b4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 760px; }
+.hero .fx { font-size: 14.5px; color: #c8c8cc; margin-top: 4px; }
+.bio { margin: 0 var(--gut) 16px; font-size: 14px; line-height: 1.5; color: rgba(255,255,255,.8); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 760px; }
 
 .sbox { height: 40px; border-radius: 14px; background: rgba(255,255,255,.12); display: flex; align-items: center;
   padding: 0 14px; font-size: 15px; color: rgba(255,255,255,.6); overflow: hidden; white-space: nowrap; }
@@ -62,16 +62,16 @@
 .sbox .caret { width: 2px; height: 18px; margin-left: 2px; background: #fa233b; flex: none; }
 .sbox input { all: unset; flex: 1; min-width: 0; color: #fff; font-size: 15px; caret-color: #fa233b; }
 .srch .page { position: absolute; inset: 0 0 0 var(--nav); padding: 0; }
-.keyb { position: absolute; left: var(--gut); top: 24px; bottom: 14px; width: 222px; overflow: visible; }
+.keyb { position: absolute; left: var(--gut); top: 30px; bottom: 14px; width: 222px; overflow: visible; }
 .keyb .keys { display: flex; gap: 5px; margin-top: 5px; }
 .keyb .keys:first-of-type { margin-top: 12px; }
 .key { flex: 1; min-width: 0; height: 37px; border-radius: 11px; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center;
   font-size: 14px; font-weight: 500; white-space: nowrap; }
-.key.small { font-size: 11.5px; }
+.key.small { font-size: 12.5px; }
 .key.focus { background: #f5f5f7; color: #111; }
 .res { position: absolute; left: calc(var(--gut) + 234px); right: 0; top: 0; bottom: 0; transition: opacity .15s; }
 .res.old { opacity: .55; }
-.res .page { position: relative; inset: auto; padding: 24px 0 60px; }
+.res .page { position: relative; inset: auto; padding: 30px 0 60px; }
 .res .list { padding: 4px calc(var(--gut) - 12px); }
 .head { display: flex; align-items: center; justify-content: space-between; padding-right: var(--gut); }
 .head h1 { margin-bottom: 10px; }
@@ -79,9 +79,10 @@
 .item .th.mosaic { display: grid; }
 .item .th.mosaic .ic { font-size: 18px; }
 .lib .item .th { width: 48px; height: 48px; border-radius: 8px; }
-.item .val { color: rgba(255,255,255,.62); font-size: 13px; flex: none; }
+.item .val { color: rgba(255,255,255,.72); font-size: 13px; flex: none; }
 .item.focus .val { color: #555; }
-.set h2 { margin: 16px var(--gut) 4px; font-size: 13px; color: rgba(255,255,255,.6); }
+.set h2 { margin: 18px var(--gut) 4px; font-size: 14.5px; color: rgba(255,255,255,.72); }
+.set, .wide { max-width: 1100px; }
 .wide { padding: 0 calc(var(--gut) - 12px); }
 .set .item { margin: 0 calc(var(--gut) - 12px); }
 `);
@@ -123,7 +124,7 @@
       h('div', 'lb', h('div', 'bd', a.designBadge || (ct.type === 'stations' ? T.t('Радио') : '')),
         h('div', 'tt', T.title(ct)), h('div', 'st', ca.artistName || ca.curatorName || notes.tagline || '')),
       h('div', { class: 'art', style: 'background:' + T.color(wide) },
-        T.img(T.art(wide, 600, 338)), a.designTag || notes.short ? h('div', 'blurb', T.plain(a.designTag || notes.short)) : null));
+        T.img(T.art(wide, T.px(300), T.px(300) * 9 / 16)), a.designTag || notes.short ? h('div', 'blurb', T.plain(a.designTag || notes.short)) : null));
   }
 
   function spotShelf(title, els) {
@@ -239,18 +240,41 @@
     });
   };
 
-  // Cards in rows of five, every row a focus row; long ones are built a part at a time.
+  // Cards in rows (as many as fit), every row a focus row; long ones are built a part at a time, and all of them
+  // again when the screen's size changes.
   function grid(items) {
-    const n = 5, w = 128, rows = [];
-    for (let i = 0; i < items.length; i += n) rows.push(items.slice(i, i + n));
-    return T.parts(h('div'), rows, (row) => h('div', { class: 'grid row', style: '--w:' + w + 'px' }, row.map((x) => T.card(x, { w }))), 4);
+    const box = h('div', 'gridbox');
+    const build = (box2, all) => {
+      const { n, w } = T.cols(140, 14), rows = [];
+      for (let i = 0; i < items.length; i += n) rows.push(items.slice(i, i + n));
+      return T.parts(box2, rows, (row) => h('div', { class: 'grid row', style: '--w:' + w + 'px' }, row.map((x) => T.card(x, { w }))), all ? rows.length || 1 : 4);
+    };
+    let inner = build(h('div'));
+    box.append(inner);
+    box._regrid = () => {
+      const fresh = build(h('div'), true);
+      inner.replaceWith(fresh);
+      inner = fresh;
+    };
+    return box;
   }
 
-  // Local change: a playlist as a line: its picture, its name, who made it.
+  // Local change: a playlist as a line: its picture, its name, who made it, how many songs it has and how long it
+  // plays. The last two come once the line is on screen; what Apple doesn't say is left out.
   function playlistRow(x) {
-    const a = attrs(x);
-    return h('div', { class: 'item f row', onok: () => T.activate(x), onhold: () => T.itemMenu(x), onfocus: () => T.dwell(x) },
-      T.cover(x, 96, 'th'), h('div', 'tx', h('div', 'a', T.title(x)), a.curatorName ? h('div', 'b', a.curatorName) : null));
+    const a = attrs(x), cat = attrs(rel(x, 'catalog')[0]);
+    const by = a.curatorName || cat.curatorName || (a.canEdit && !a.hasCollaboration && T.native.profileName ? T.native.profileName() : '');
+    const b = h('div', 'b', by || '\u00a0'), d = h('span', 'd');
+    const row = h('div', { class: 'item f row', onok: () => T.activate(x), onhold: () => T.itemMenu(x), onfocus: () => T.dwell(x) },
+      T.cover(x, 48, 'th'), h('div', 'tx', h('div', 'a', T.title(x)), b), d);
+    row._item = x;
+    T.whenSeen(row, async () => {
+      const info = await T.listInfo(x);
+      if (!info || !row.isConnected) return;
+      b.textContent = [by, info.n != null ? info.n + T.t(' песен') : ''].filter(Boolean).join(' · ') || '\u00a0';
+      d.textContent = info.ms ? T.long(info.ms) : '';
+    });
+    return row;
   }
 
   // A two-way choice kept for this profile: [List | Cards] and the like.
@@ -332,7 +356,7 @@
       onok: () => onok(x, i), onhold: () => T.itemMenu(x) },
       opt.pop != null ? h('i', 'pop' + (opt.pop ? '' : ' off')) : null,
       opt.num ? h('span', 'n', a.trackNumber || i + 1) : null,
-      opt.art ? T.img(T.art(a.artwork, 96), 'th') : null,
+      opt.art ? T.img(T.art(a.artwork, T.px(opt.size || 44)), 'th') : null,
       h('div', 'tx', h('div', 'a', a.name || '', a.contentRating === 'explicit' ? T.icon('explicit', 'ex') : null), opt.sub !== false ? h('div', 'b', [a.artistName, opt.album ? a.albumName : null].filter(Boolean).join(' — ')) : null),
       h('span', 'd', a.durationInMillis ? T.dur(a.durationInMillis) : ''));
   }
@@ -461,7 +485,7 @@
         const nodes = [
           T.shelf(T.t('Артисты'), of('artists'), { w: 92, round: true }),
           songs.length ? h('h2', null, T.t('Песни')) : null,
-          songs.length ? h('div', 'list', songs.slice(0, 6).map((x, i) => songRow(x, i, (_, j) => T.playSongs(songs, j), { art: true, row: true }))) : null,
+          songs.length ? h('div', 'list', songs.slice(0, 6).map((x, i) => songRow(x, i, (_, j) => T.playSongs(songs, j), { art: true, row: true, album: true }))) : null,
           T.shelf(T.t('Альбомы'), of('albums'), { w: 120 }),
           T.shelf(T.t('Плейлисты'), of('playlists'), { w: 120 }),
           T.shelf(T.t('Станции'), of('stations'), { w: 120 }),
@@ -549,7 +573,7 @@
     s.el.classList.add('detail');
     const a = attrs(x);
     const side = h('div', 'side',
-      h('div', { class: 'cover', style: 'background:' + T.color(a.artwork) }, T.cover(x, 380)),
+      h('div', { class: 'cover', style: 'background:' + T.color(a.artwork) }, T.cover(x, 190)),
       h('div', 'nm', T.title(x)), by ? h('div', 'by', by) : null, h('div', 'meta'), h('div', 'nt', T.plain(T.notes(a))));
     s.el.insertBefore(side, s.page);
     return side;
@@ -707,9 +731,9 @@
       const ea = a.editorialArtwork || {};
       const heroArt = ea.superHeroWide || ea.storeFlowcase || a.artwork;
       const facts = [a.origin, a.bornOrFormed, (a.genreNames || [])[0]].filter(Boolean).join(' · ');
-      const top = view('top-songs');
+      const top = view('top-songs'), heroPx = T.px(innerWidth / T.u, 3840);
       return [
-        h('div', 'hero', T.img(T.art(heroArt, 1920, 460)), h('div', 'sh'),
+        h('div', 'hero', T.img(T.art(heroArt, heroPx, Math.round(heroPx * 230 * T.u / innerWidth))), h('div', 'sh'),
           h('div', 'tx', h('div', 'nm', a.name), facts ? h('div', 'fx', facts) : null)),
         a.artistBio || T.notes(a) ? h('div', 'bio', T.plain(a.artistBio || T.notes(a))) : null,
         top.length ? h('div', { class: 'btns row', style: 'margin: 0 var(--gut) 8px' },
