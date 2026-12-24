@@ -214,6 +214,8 @@
       await T.quiet();
       try { await T.api(...a); } catch (e) { console.log('amtv preload', e); }
     }
+    await T.quiet();
+    if (T.kept(...BROWSE)) T.prepare('browse');       // its data is here: only the building was left
   };
 
   S.browse = function (s) {
@@ -521,6 +523,18 @@
       s.onshow = ((before) => () => { before && before(); el.querySelector('.val').textContent = name(); })(s.onshow);
       return el;
     };
+    // Lyrics on or off is the player's own button; here it can be set before anything plays.
+    const live = (label, sub, name, menu) => {
+      const el = item(label, sub, () => T.menu(label, menu(() => { el.querySelector('.val').textContent = name(); })), name());
+      s.onshow = ((before) => () => { before && before(); el.querySelector('.val').textContent = name(); })(s.onshow);
+      return el;
+    };
+    const lyricsItem = live(T.t('Текст песни в плеере'), null, () => T.lyricsOn() ? T.t('Включён') : T.t('Выключен'),
+      (done) => [false, true].map((v) => ({ label: v ? T.t('Включён') : T.t('Выключен'), on: T.lyricsOn() === v, run: () => { T.setLyrics(v); done(); } })));
+    const sleepName = (m) => m === 'song' ? T.t('В конце песни') : m ? m + T.t(' мин') : T.t('Выключен');
+    const sleepItem = live(T.t('Таймер сна'), T.t('Музыка встанет на паузу'),
+      () => T.sleep.mode > 0 ? T.t('Осталось ') + Math.max(1, Math.ceil((T.sleep.at - Date.now()) / 60000)) + T.t(' мин') : sleepName(T.sleep.mode),
+      (done) => [0, 15, 30, 45, 60, 'song'].map((m) => ({ label: sleepName(m), on: T.sleep.mode === m, run: () => { T.setSleep(m); done(); } })));
     const N = T.native;
     s.page.append(h('h1', null, T.t('Настройки')), h('div', 'list set',
       h('h2', null, T.t('Аккаунт')),
@@ -542,6 +556,11 @@
       item(T.t('Режим сайта'), T.t('Сайт Apple Music, стрелками пульта. «Назад» вернёт сюда.'), () => T.site()),
       opt('pointer', T.t('Курсор в режиме сайта'), T.t('Если что-то на сайте не поддаётся стрелкам'), [['0', T.t('Выключен')], ['1', T.t('Включён')]]),
       h('h2', null, T.t('Плеер')),
+      opt('quality', T.t('Качество звука'), T.t('Со следующей песни'), [['high', T.t('Высокое (256 кбит/с)')], ['std', T.t('Экономное (64 кбит/с)')]], () => T.applyQuality(T.mk())),
+      opt('shuffle', T.t('Перемешивать'), T.t('Альбомы и плейлисты, включённые целиком'), [['0', T.t('Выключен')], ['1', T.t('Включён')]]),
+      opt('repeat', T.t('Повтор'), T.t('С этим режимом приложение открывается'), [['none', T.t('Выключен')], ['all', T.t('Весь список')], ['one', T.t('Одна песня')]], () => T.applyRepeat(T.mk())),
+      opt('autoplay', T.t('Автовоспроизведение'), T.t('Похожие песни, когда очередь закончится'), [['0', T.t('Выключен')], ['1', T.t('Включён')]], () => T.applyAutoplay(T.mk())),
+      lyricsItem, sleepItem,
       opt('hide', T.t('Скрывать кнопки через'), null, ['5', '7', '15', '30'].map((v) => [v, v + T.t(' с')])),
       h('h2', null, T.t('Общие')),
       // Every language under its own name: the item can be found from any of them, and each is one step away.

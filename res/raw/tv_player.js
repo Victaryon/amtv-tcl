@@ -11,6 +11,11 @@
   const chromeMs = () => T.pref('hide') * 1000;               // chosen in Settings
 
   const LYRICS_PREF = 'amtv.lyrics';                          // off unless asked for
+  T.lyricsOn = () => { try { return localStorage.getItem(LYRICS_PREF) === '1'; } catch (e) { return false; } };
+  T.setLyrics = (on) => {                                     // from the player's button or Settings
+    try { localStorage.setItem(LYRICS_PREF, on ? '1' : '0'); } catch (e) {}
+    if (T.onLyrics) T.onLyrics(on);
+  };
 
   T.css(`
 .np .veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.18) 45%, rgba(0,0,0,.35)); }
@@ -191,14 +196,11 @@
     });
     T.onFavorite = (id, on) => { if (id === favId) bFav.classList.toggle('on', on !== false); };
     const bRepeat = btn('repeat', 'sm', () => { mk.repeatMode = (mk.repeatMode + 1) % 3; sync(); T.toast([T.t('Повтор выключен'), T.t('Повтор песни'), T.t('Повтор всего')][mk.repeatMode]); });
-    let showLyr = false;
-    try { showLyr = localStorage.getItem(LYRICS_PREF) === '1'; } catch (e) {}
+    let showLyr = T.lyricsOn();
     const bLyr = btn('lyrics', 'sm', () => {
-      showLyr = !showLyr;
-      try { localStorage.setItem(LYRICS_PREF, showLyr ? '1' : '0'); } catch (e) {}
-      bLyr.classList.toggle('on', showLyr);
-      loadLyrics();
+      T.setLyrics(!showLyr);
     });
+    T.onLyrics = (on) => { showLyr = on; bLyr.classList.toggle('on', on); loadLyrics(); };
     bLyr.classList.toggle('on', showLyr);
     const fill = h('div', 'fill'), tNow = h('span', null, '0:00'), tDur = h('span', null, '0:00');
     // Local change: OK on the bar starts seeking (←/→ then move 10 s); OK, Back, ↑ or ↓ ends it. Without

@@ -42,7 +42,8 @@
 
   // Local change: this profile's own choices (each profile has its own WebView data). First value = default.
   const CHOICES = { view: ['cards', 'list'], effects: ['full', 'lite'], lyrics: ['m', 's', 'l'], start: ['home', 'library', 'browse', 'search'],
-    hide: ['7', '5', '15', '30'], pointer: ['0', '1'], queue: ['list', 'cards'], order: ['queue', 'az'] };
+    hide: ['7', '5', '15', '30'], pointer: ['0', '1'], queue: ['list', 'cards'], order: ['queue', 'az'],
+    quality: ['high', 'std'], repeat: ['none', 'all', 'one'], shuffle: ['0', '1'], autoplay: ['0', '1'] };
   T.pref = (k) => {
     let v = null;
     try { v = localStorage.getItem('amtv.pref.' + k); } catch (e) {}
@@ -474,7 +475,7 @@ img { display: block; }
    Browse 130 -> 45 ms here). Not Now Playing: it goes by what is really on screen. */
 .screen[hidden]:not(.np) { display: block !important; content-visibility: hidden; visibility: hidden; pointer-events: none; }
 .screen.enter { opacity: .3; }
-.screen.enter.in { opacity: 1; transition: opacity .15s ease-out; }
+.screen.enter.in { opacity: 1; transition: opacity .1s ease-out; }
 .page { position: relative; padding: 30px 0 60px; transition: transform .25s ease-out; will-change: transform; }
 
 h1 { font-size: 28px; font-weight: 700; letter-spacing: -.4px; margin: 4px var(--gut) 18px; }
@@ -760,7 +761,7 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   function navItem(cls, here, go, ...kids) {
     const t = h('div', { class: 'tab f' + cls, onok: go, onfocus: () => {
       clearTimeout(tabTimer);
-      tabTimer = setTimeout(() => { if (cur === t && !here()) go(); }, 220);
+      tabTimer = setTimeout(() => { if (cur === t && !here()) go(); }, 100);
     } }, kids);
     nav.append(t);
     return t;
@@ -798,7 +799,7 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   }
 
   // Local change: screens are see-through (one backdrop for all), so the old one hides before the new one
-  // comes up (opacity only, 0.15 s); with lighter effects it is simply there.
+  // comes up (opacity only, 0.1 s); with lighter effects it is simply there.
   let shown = null, fadeT = 0;
   function show(s, focusIt) {
     const fresh = shown !== s && T.pref('effects') === 'full';
@@ -813,7 +814,7 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
       s.el.classList.add('enter');
       void s.el.offsetWidth;
       s.el.classList.add('in');
-      fadeT = setTimeout(() => s.el.classList.remove('enter', 'in'), 170);
+      fadeT = setTimeout(() => s.el.classList.remove('enter', 'in'), 120);
     }
     try { native.typing && native.typing(!!s.type); } catch (e) {}   // letters from a real keyboard (search)
     if (s.ghostNav && !nav.classList.contains('ghost')) {
@@ -853,6 +854,8 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     markNav();
     show(active(), focusContent || !inNav(cur));
   };
+  // Local change: builds a tab's first screen before anyone goes there; T.tab then only shows it.
+  T.prepare = (id) => { if (!stacks[id]) stacks[id] = [make(id)]; };
   // Local change: a section of the library, from the side menu: its list, whatever was open on top of it.
   T.section = function (id, focusContent) {
     cancelOpen();
@@ -1209,6 +1212,45 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
   const QUEUE_KEY = { albums: 'album', 'library-albums': 'album', playlists: 'playlist', 'library-playlists': 'playlist',
     songs: 'song', 'library-songs': 'song', stations: 'station', 'music-videos': 'musicVideo' };
 
+  // Local change: Apple Music's own playback choices, kept for this profile (Settings → Player). The quality counts
+  // from the next song on; repeat is what each start of the app begins with (the player's button still changes it).
+  T.applyQuality = (mk) => { mk.bitrate = T.pref('quality') === 'std' ? 64 : 256; };
+  T.applyRepeat = (mk) => { mk.repeatMode = { none: 0, one: 1, all: 2 }[T.pref('repeat')]; };
+  T.applyAutoplay = (mk) => { mk.autoplayEnabled = T.pref('autoplay') === '1'; };   // similar songs after the queue's end
+  function applyPlayback(mk) {
+    try { T.applyQuality(mk); T.applyRepeat(mk); T.applyAutoplay(mk); } catch (e) { console.log('amtv playback prefs', e); }
+  }
+
+  // Sleep timer: pauses after so many minutes, or at the end of the song ('song'); 0: off. Not kept: only for now.
+  // A song skipped or chosen meanwhile isn't an end: then it's that song's end that counts.
+  let sleepT = 0, sleepLeft = Infinity;                       // seconds left of the song, as last told
+  T.sleep = { mode: 0, at: 0 };
+  T.setSleep = function (mode) {
+    clearTimeout(sleepT);
+    sleepLeft = Infinity;
+    T.sleep = { mode, at: mode > 0 ? Date.now() + mode * 60000 : 0 };
+    if (mode > 0) sleepT = setTimeout(sleepNow, mode * 60000);
+  };
+  function sleepNow() {
+    T.setSleep(0);
+    const mk = T.mk();
+    if (mk) mk.pause();
+  }
+  function watchSleep(mk) {
+    T.on('playbackTimeDidChange', () => { if (T.sleep.mode === 'song') sleepLeft = mk.currentPlaybackTimeRemaining; });
+    T.on('nowPlayingItemDidChange', () => {
+      if (T.sleep.mode !== 'song') return;
+      const ended = sleepLeft < 3;
+      sleepLeft = Infinity;
+      if (!ended) return;
+      sleepNow();
+      // The next song is on its way already and may still start: held back for a moment.
+      const hold = () => { if (mk.playbackState === 2) mk.pause(); };
+      mk.addEventListener('playbackStateDidChange', hold);
+      setTimeout(() => mk.removeEventListener('playbackStateDidChange', hold), 4000);
+    });
+  }
+
   // x: a resource to play; opts: {startWith, shuffle, from} — startWith is a track index in an album/playlist.
   T.play = async function (x, opts) {
     opts = opts || {};
@@ -1218,7 +1260,9 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     const el = opts.el !== undefined ? opts.el : cur;
     T.busy(true, el);
     try {
-      mk.shuffleMode = opts.shuffle ? 1 : 0;
+      // Local change: a whole album or playlist starts shuffled if Settings say so; a chosen song starts in order.
+      const mix = opts.shuffle || (opts.startWith == null && /albums|playlists/.test(x.type) && T.pref('shuffle') === '1');
+      mk.shuffleMode = mix ? 1 : 0;
       const q = { [key]: x.id, startPlaying: true };
       if (opts.startWith != null) q.startWith = opts.startWith;
       await mk.setQueue(q);
@@ -1675,6 +1719,8 @@ h2 { font-size: 19px; font-weight: 600; margin: 0 var(--gut) 4px; color: #f2f2f5
     });
     T.on('authReflectionDidComplete', () => diag(Object.assign({ ev: 'session-cookies-done' }, mkState(mk))));
     T.booted = true;
+    applyPlayback(mk);
+    watchSleep(mk);
     try { performance.setResourceTimingBufferSize(4000); } catch (e) {}   // for diagnosing slow starts
     watchStarts(mk);
     setTimeout(warmUp, 2500);

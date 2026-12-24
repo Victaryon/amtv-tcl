@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.View;
 import android.webkit.WebView;
 
 import java.io.InputStream;
@@ -34,6 +35,8 @@ final class Media {
     private static final long IDLE_MS = 2 * 60 * 60_000L;
     /** On screen at that time: looked at again after this. */
     private static final long LOOK_AGAIN_MS = 10 * 60_000L;
+    /** How long a command from outside keeps a hidden page awake: enough to load a song on a slow network. */
+    private static final long AWAKE_MS = 20_000L;
 
     private final Activity activity;
     private final WebView web;
@@ -45,6 +48,7 @@ final class Media {
     private java.util.function.Function<Bitmap, MediaMetadata> describe;
     private boolean serviceOn, released;
     private final Runnable idleStop = this::idle;
+    private final Runnable hidePage = this::hidePage;
 
     Media(Activity activity, WebView web) {
         this.activity = activity;
@@ -65,7 +69,30 @@ final class Media {
     }
 
     private void command(String c) {
-        main.post(() -> web.evaluateJavascript("window.__tv&&__tv.command('" + c + "')", null));
+        main.post(() -> {
+            wakePage();
+            web.evaluateJavascript("window.__tv&&__tv.command('" + c + "')", null);
+        });
+    }
+
+    /**
+     * Local change: Chromium suspends a page that has been hidden and silent for some minutes: its timers, network and
+     * player stand still, so a "play" from outside was taken in and nothing sounded until the app was opened. For a
+     * command the page counts as shown for a moment; once it plays, Chromium leaves it alone.
+     */
+    private void wakePage() {
+        if (released || onScreen()) return;
+        main.removeCallbacks(hidePage);
+        web.dispatchWindowVisibilityChanged(View.VISIBLE);
+        main.postDelayed(hidePage, AWAKE_MS);
+    }
+
+    private void hidePage() {
+        if (!released && !onScreen()) web.dispatchWindowVisibilityChanged(View.GONE);
+    }
+
+    private boolean onScreen() {
+        return ((MainActivity) activity).onScreen();
     }
 
     /** From the page: the track and MusicKit's playbackState (2 playing, 3 paused, 1/6/8/9 loading or waiting). */
@@ -166,7 +193,7 @@ final class Media {
     /** Nothing has played for long: closes the app, unless it's on screen. It starts afresh the next time it's opened. */
     private void idle() {
         if (released || !serviceOn) return;
-        if (((MainActivity) activity).onScreen()) {
+        if (onScreen()) {
             main.postDelayed(idleStop, LOOK_AGAIN_MS);
             return;
         }
@@ -191,6 +218,7 @@ final class Media {
     void release() {
         released = true;
         main.removeCallbacks(idleStop);
+        main.removeCallbacks(hidePage);
         stopService();
         session.setActive(false);
         session.release();
