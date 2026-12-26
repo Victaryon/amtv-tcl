@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
         showSplash(str("status_starting"));
         cursor = new Cursor(this, this::top, () -> web.evaluateJavascript("window.__amtv&&__amtv.wake(2500)", null));
         cursor.setVisibility(View.INVISIBLE);                 // until we know it's needed (site mode)
-        pages.post(this::attachCursor);
+        pages.post(() -> { if (cursor.getVisibility() == View.VISIBLE) attachCursor(); });
         // Once per document: the site's own router (pushState) also fires onPageFinished, and
         // re-running the scripts would tear the interface down and build it again.
         signinJs = raw("signin");
@@ -224,7 +224,10 @@ public class MainActivity extends Activity {
     }
 
     /** A see-through panel window over the activity: redrawing it leaves the page's window alone. */
+    // Local change: the pointer's window is there only while the pointer is. A hidden window never draws, and Android
+    // waited for it (5 s, its limit) every time the app came back to the screen.
     private void attachCursor() {
+        if (cursor.isAttachedToWindow() || pages.getWindowToken() == null) return;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -234,6 +237,11 @@ public class MainActivity extends Activity {
         lp.token = pages.getWindowToken();
         lp.setTitle("amtv cursor");
         getWindowManager().addView(cursor, lp);
+    }
+
+    private void hideCursor() {
+        cursor.setVisibility(View.INVISIBLE);
+        if (cursor.isAttachedToWindow()) getWindowManager().removeViewImmediate(cursor);
     }
 
     private final ArrayList<android.animation.Animator> splashAnims = new ArrayList<>();
@@ -615,7 +623,7 @@ public class MainActivity extends Activity {
                     // The hint speaks the language picked in Settings ("" = the system's).
                     String lang = prefs().getString("lang", "");
                     v.evaluateJavascript("window.__amtvLang=" + js(lang) + ";\n" + signinJs, null);
-                    cursor.setVisibility(View.INVISIBLE);
+                    hideCursor();
                 }
                 return;
             }
@@ -861,7 +869,7 @@ public class MainActivity extends Activity {
 
     private void setTv(boolean on) {
         tv = on;
-        if (on) cursor.setVisibility(View.INVISIBLE);
+        if (on) hideCursor();
         else showCursor();
         web.evaluateJavascript("window.__amtvSite&&__amtvSite.on(" + (!on && !pointer) + ")", null);
         Log.i(TAG, on ? "tv mode" : "site mode");
@@ -907,8 +915,10 @@ public class MainActivity extends Activity {
 
     private void showCursor() {
         boolean on = usesCursor() && !signinOnTop();
-        cursor.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
-        if (on) cursor.show();
+        if (!on) { hideCursor(); return; }
+        cursor.setVisibility(View.VISIBLE);
+        attachCursor();
+        cursor.show();
     }
 
     private boolean siteOkDown;
